@@ -1,0 +1,11 @@
+# Copy this to terraform.tfvars and fill in your real values.
+# terraform.tfvars is gitignored — never commit your actual project ID or auth key.
+
+gcp_project_id     = "your-gcp-project-id"
+gcp_region          = "us-west1"
+gcp_zone            = "us-west1-b"
+machine_type        = "e2-standard-4"   # or "g2-standard-4" if use_gpu = true
+use_gpu             = false
+gemma_model         = "gemma2:9b"
+tailscale_auth_key  = "tskey-auth-xxxxxxxxxxxxxxxxx"  # generate at https://login.tailscale.com/admin/settings/keys
+disk_size_gb        = 100

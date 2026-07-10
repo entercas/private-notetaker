@@ -1,0 +1,62 @@
+#!/bin/bash
+set -euxo pipefail
+
+# --- Read metadata passed in from Terraform ---
+TAILSCALE_AUTH_KEY=$(curl -s -H "Metadata-Flavor: Google" \
+  "http://metadata.google.internal/computeMetadata/v1/instance/attributes/tailscale-auth-key")
+GEMMA_MODEL=$(curl -s -H "Metadata-Flavor: Google" \
+  "http://metadata.google.internal/computeMetadata/v1/instance/attributes/gemma-model")
+
+# --- Install Tailscale and join the tailnet ---
+curl -fsSL https://tailscale.com/install.sh | sh
+tailscale up --authkey="${TAILSCALE_AUTH_KEY}" --ssh --hostname=private-notetaker-summarizer
+
+# --- Install Ollama ---
+curl -fsSL https://ollama.com/install.sh | sh
+systemctl enable ollama
+systemctl start ollama
+
+# Wait for the Ollama daemon to be ready before pulling
+until curl -sf http://localhost:11434 >/dev/null; do sleep 2; done
+
+ollama pull "${GEMMA_MODEL}"
+
+# --- Install Python + deps for the summarizer service ---
+apt-get update -y
+apt-get install -y python3-pip python3-venv git
+
+mkdir -p /opt/summarizer
+python3 -m venv /opt/summarizer/venv
+
+# NOTE: this pulls the FastAPI service from services/summarizer/ in this repo.
+# On first setup, clone your repo here (or scp the service/ folder over) before the VM boots,
+# or replace this block with a `git clone` of your own repo once it's on GitHub:
+#
+#   git clone https://github.com/<you>/private-notetaker.git /opt/private-notetaker
+#   cp -r /opt/private-notetaker/services/summarizer/* /opt/summarizer/
+#
+# Left manual for the first pass so you can iterate on the service without re-provisioning the VM.
+
+/opt/summarizer/venv/bin/pip install fastapi "uvicorn[standard]" httpx pydantic
+
+cat <<'EOF' > /etc/systemd/system/summarizer.service
+[Unit]
+Description=Private Notetaker summarizer API
+After=network.target ollama.service
+
+[Service]
+WorkingDirectory=/opt/summarizer
+ExecStart=/opt/summarizer/venv/bin/uvicorn main:app --host 0.0.0.0 --port 8787
+Restart=always
+Environment=OLLAMA_HOST=http://localhost:11434
+Environment=GEMMA_MODEL=${GEMMA_MODEL}
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+systemctl daemon-reload
+systemctl enable summarizer
+# systemctl start summarizer   # uncomment once main.py is actually in /opt/summarizer
+
+echo "Bootstrap complete. Tailscale IP: $(tailscale ip -4)"

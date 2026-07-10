@@ -1,0 +1,29 @@
+# Secrets — never commit
+infra/terraform.tfvars
+*.tfvars
+!*.tfvars.example
+.env
+*.env
+*.pem
+*.key
+
+# Terraform
+infra/.terraform/
+infra/*.tfstate
+infra/*.tfstate.backup
+infra/.terraform.lock.hcl
+
+# Python
+services/summarizer/venv/
+services/summarizer/__pycache__/
+*.pyc
+
+# Xcode / Swift (once app/ exists)
+app/**/xcuserdata/
+app/**/*.xcworkspace/xcuserdata/
+app/**/DerivedData/
+app/.build/
+app/*.xcodeproj/project.xcworkspace/xcshareddata/
+
+# macOS
+.DS_Store
