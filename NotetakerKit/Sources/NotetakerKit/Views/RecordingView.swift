@@ -1,0 +1,140 @@
+import SwiftUI
+
+public struct RecordingView: View {
+    @ObservedObject private var store: SessionStore
+    @StateObject private var recorder = AudioRecorder()
+    @State private var errorMessage: String?
+
+    public init(store: SessionStore) {
+        self.store = store
+    }
+
+    public var body: some View {
+        VStack(spacing: 32) {
+            Spacer()
+
+            Text(Self.timeString(recorder.elapsed))
+                .font(.system(size: 56, weight: .light, design: .monospaced))
+                .contentTransition(.numericText())
+
+            LevelMeterView(level: recorder.level)
+                .frame(height: 24)
+                .padding(.horizontal, 48)
+                .opacity(recorder.isRecording ? 1 : 0.25)
+
+            Spacer()
+
+            Button(action: toggleRecording) {
+                ZStack {
+                    Circle()
+                        .fill(recorder.isRecording ? Color.red.opacity(0.15) : Color.red)
+                        .frame(width: 96, height: 96)
+                    if recorder.isRecording {
+                        RoundedRectangle(cornerRadius: 6)
+                            .fill(Color.red)
+                            .frame(width: 36, height: 36)
+                    } else {
+                        Image(systemName: "mic.fill")
+                            .font(.system(size: 36))
+                            .foregroundStyle(.white)
+                    }
+                }
+                .overlay(
+                    Circle().strokeBorder(Color.red.opacity(0.4), lineWidth: 3)
+                )
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(recorder.isRecording ? "Stop recording" : "Start recording")
+
+            Text(recorder.isRecording ? "Recording… tap to stop" : "Tap to record")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+
+            Spacer()
+        }
+        .padding()
+        .navigationTitle("Record")
+        .alert("Recording Error", isPresented: .init(
+            get: { errorMessage != nil },
+            set: { if !$0 { errorMessage = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(errorMessage ?? "")
+        }
+        .onDisappear {
+            if recorder.isRecording {
+                finishRecording()
+            }
+        }
+    }
+
+    private func toggleRecording() {
+        if recorder.isRecording {
+            finishRecording()
+        } else {
+            Task {
+                do {
+                    let url = try store.newRecordingURL()
+                    try await recorder.start(writingTo: url)
+                } catch {
+                    errorMessage = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    private func finishRecording() {
+        let duration = recorder.stop()
+        guard let url = recorder.currentFileURL else { return }
+        let session = RecordingSession(
+            title: Self.defaultTitle(for: .now),
+            duration: duration,
+            audioFileName: url.lastPathComponent
+        )
+        store.add(session)
+    }
+
+    private static func timeString(_ interval: TimeInterval) -> String {
+        let total = Int(interval)
+        let hours = total / 3600
+        let minutes = (total % 3600) / 60
+        let seconds = total % 60
+        if hours > 0 {
+            return String(format: "%d:%02d:%02d", hours, minutes, seconds)
+        }
+        return String(format: "%02d:%02d", minutes, seconds)
+    }
+
+    private static func defaultTitle(for date: Date) -> String {
+        "Recording \(date.formatted(date: .abbreviated, time: .shortened))"
+    }
+}
+
+struct LevelMeterView: View {
+    let level: Float
+
+    private let segmentCount = 24
+
+    var body: some View {
+        GeometryReader { geo in
+            let segmentWidth = geo.size.width / CGFloat(segmentCount)
+            let litCount = Int(Float(segmentCount) * min(max(level, 0), 1))
+            HStack(spacing: segmentWidth * 0.35) {
+                ForEach(0..<segmentCount, id: \.self) { index in
+                    Capsule()
+                        .fill(index < litCount ? color(for: index) : Color.secondary.opacity(0.2))
+                }
+            }
+        }
+        .animation(.linear(duration: 0.1), value: level)
+        .accessibilityHidden(true)
+    }
+
+    private func color(for index: Int) -> Color {
+        let fraction = Float(index) / Float(segmentCount)
+        if fraction > 0.85 { return .red }
+        if fraction > 0.6 { return .yellow }
+        return .green
+    }
+}

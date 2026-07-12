@@ -28,3 +28,4 @@ app/*.xcodeproj/project.xcworkspace/xcshareddata/
 # macOS
 .DS_Store
 PrivateNotetaker.xcodeproj/
+**/.swiftpm/

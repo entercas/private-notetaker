@@ -23,6 +23,7 @@ targets:
         PRODUCT_NAME: PrivateNotetaker
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: "PrivateNotetaker records meetings on this device only. Audio is stored locally and never leaves the device."
         SWIFT_VERSION: "5.9"
 
   PrivateNotetaker-macOS:
@@ -37,6 +38,12 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.rahultn.privatenotetaker.mac
         PRODUCT_NAME: PrivateNotetaker
         GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: "PrivateNotetaker records meetings on this device only. Audio is stored locally and never leaves the device."
         ENABLE_HARDENED_RUNTIME: YES
         CODE_SIGN_STYLE: Automatic
         SWIFT_VERSION: "5.9"
+    entitlements:
+      path: App/macOS/PrivateNotetaker.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.device.audio-input: true

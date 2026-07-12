@@ -48,8 +48,8 @@ build sequence.
 
 ## Status
 
-- [ ] Xcode project scaffold (iOS + macOS shared package)
-- [ ] Recording UI
+- [x] Xcode project scaffold (iOS + macOS shared package)
+- [x] Recording UI
 - [ ] On-device transcription (WhisperKit)
 - [ ] Local encrypted storage
 - [ ] Speaker diarization v1
