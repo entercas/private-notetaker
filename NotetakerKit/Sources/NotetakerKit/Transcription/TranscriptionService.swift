@@ -43,13 +43,14 @@ public final class TranscriptionService: ObservableObject {
             do {
                 let audioURL = try store.audioFileURL(for: session)
                 let kit = try await loadedWhisperKit()
-                let results = try await kit.transcribe(audioPath: audioURL.path)
+                let options = DecodingOptions(skipSpecialTokens: true)
+                let results = try await kit.transcribe(audioPath: audioURL.path, decodeOptions: options)
 
                 let segments = results
                     .flatMap(\.segments)
                     .map { segment in
                         TranscriptSegment(
-                            text: segment.text.trimmingCharacters(in: .whitespacesAndNewlines),
+                            text: Self.cleanedText(segment.text),
                             start: TimeInterval(segment.start),
                             end: TimeInterval(segment.end)
                         )
@@ -65,6 +66,17 @@ public final class TranscriptionService: ObservableObject {
                 status[session.id] = .failed(error.localizedDescription)
             }
         }
+    }
+
+    /// Defense in depth behind skipSpecialTokens: strips any `<|...|>` tokens
+    /// that still slip through, and maps Whisper's `[BLANK_AUDIO]` marker to
+    /// empty so silent segments are dropped and the UI shows its existing
+    /// "No speech detected" state.
+    private static func cleanedText(_ raw: String) -> String {
+        var text = raw.replacingOccurrences(of: "<\\|[^|]*\\|>", with: "", options: .regularExpression)
+        text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text == "[BLANK_AUDIO]" { return "" }
+        return text
     }
 
     /// Downloads (first run only) and loads the Whisper model exactly once,
