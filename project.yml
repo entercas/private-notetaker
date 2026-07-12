@@ -1,0 +1,42 @@
+name: PrivateNotetaker
+options:
+  bundleIdPrefix: com.rahultn
+  deploymentTarget:
+    iOS: "17.0"
+    macOS: "14.0"
+
+packages:
+  NotetakerKit:
+    path: NotetakerKit
+
+targets:
+  PrivateNotetaker-iOS:
+    type: application
+    platform: iOS
+    sources:
+      - path: App/iOS
+    dependencies:
+      - package: NotetakerKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.rahultn.privatenotetaker
+        PRODUCT_NAME: PrivateNotetaker
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        SWIFT_VERSION: "5.9"
+
+  PrivateNotetaker-macOS:
+    type: application
+    platform: macOS
+    sources:
+      - path: App/macOS
+    dependencies:
+      - package: NotetakerKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.rahultn.privatenotetaker.mac
+        PRODUCT_NAME: PrivateNotetaker
+        GENERATE_INFOPLIST_FILE: YES
+        ENABLE_HARDENED_RUNTIME: YES
+        CODE_SIGN_STYLE: Automatic
+        SWIFT_VERSION: "5.9"
