@@ -50,7 +50,7 @@ build sequence.
 
 - [x] Xcode project scaffold (iOS + macOS shared package)
 - [x] Recording UI
-- [ ] On-device transcription (WhisperKit)
+- [x] On-device transcription (WhisperKit)
 - [ ] Local encrypted storage
 - [ ] Speaker diarization v1
 - [x] Cloud VM infra (Terraform + cloud-init) — starter version in this repo
