@@ -2,11 +2,13 @@ import SwiftUI
 
 public struct RecordingView: View {
     @ObservedObject private var store: SessionStore
+    @ObservedObject private var transcription: TranscriptionService
     @StateObject private var recorder = AudioRecorder()
     @State private var errorMessage: String?
 
-    public init(store: SessionStore) {
+    public init(store: SessionStore, transcription: TranscriptionService) {
         self.store = store
+        self.transcription = transcription
     }
 
     public var body: some View {
@@ -93,6 +95,7 @@ public struct RecordingView: View {
             audioFileName: url.lastPathComponent
         )
         store.add(session)
+        transcription.transcribe(session, in: store)
     }
 
     private static func timeString(_ interval: TimeInterval) -> String {

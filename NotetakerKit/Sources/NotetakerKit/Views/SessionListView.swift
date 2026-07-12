@@ -2,6 +2,7 @@ import SwiftUI
 
 public struct SessionListView: View {
     @StateObject private var store = SessionStore()
+    @StateObject private var transcription = TranscriptionService()
 
     public init() {}
 
@@ -16,18 +17,36 @@ public struct SessionListView: View {
                     )
                 } else {
                     List {
+                        if case let .downloading(fraction) = transcription.modelState {
+                            Section {
+                                HStack(spacing: 12) {
+                                    ProgressView(value: fraction)
+                                    Text("Downloading transcription model (one-time)…")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        }
                         ForEach(store.sessions) { session in
-                            SessionRowView(session: session)
+                            NavigationLink(value: session.id) {
+                                SessionRowView(
+                                    session: session,
+                                    status: transcription.status[session.id]
+                                )
+                            }
                         }
                         .onDelete(perform: delete)
                     }
                 }
             }
             .navigationTitle("Sessions")
+            .navigationDestination(for: UUID.self) { sessionID in
+                SessionDetailView(sessionID: sessionID, store: store, transcription: transcription)
+            }
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     NavigationLink {
-                        RecordingView(store: store)
+                        RecordingView(store: store, transcription: transcription)
                     } label: {
                         Label("Record", systemImage: "record.circle")
                     }
@@ -45,6 +64,7 @@ public struct SessionListView: View {
 
 struct SessionRowView: View {
     let session: RecordingSession
+    let status: TranscriptionService.SessionStatus?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -58,6 +78,23 @@ struct SessionRowView: View {
             }
             .font(.subheadline)
             .foregroundStyle(.secondary)
+
+            switch status {
+            case .transcribing:
+                Label("Transcribing…", systemImage: "waveform")
+                    .font(.caption)
+                    .foregroundStyle(.tint)
+            case .failed:
+                Label("Transcription failed", systemImage: "exclamationmark.triangle")
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            case nil:
+                if session.transcript != nil {
+                    Label("Transcribed", systemImage: "text.quote")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
         }
         .padding(.vertical, 2)
     }

@@ -58,6 +58,12 @@ public final class SessionStore: ObservableObject {
         try? save()
     }
 
+    public func update(_ session: RecordingSession) {
+        guard let index = sessions.firstIndex(where: { $0.id == session.id }) else { return }
+        sessions[index] = session
+        try? save()
+    }
+
     public func delete(_ session: RecordingSession) {
         sessions.removeAll { $0.id == session.id }
         if let url = try? audioFileURL(for: session) {

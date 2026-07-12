@@ -10,7 +10,15 @@ let package = Package(
     products: [
         .library(name: "NotetakerKit", targets: ["NotetakerKit"])
     ],
+    dependencies: [
+        .package(url: "https://github.com/argmaxinc/WhisperKit.git", from: "1.0.0")
+    ],
     targets: [
-        .target(name: "NotetakerKit")
+        .target(
+            name: "NotetakerKit",
+            dependencies: [
+                .product(name: "WhisperKit", package: "WhisperKit")
+            ]
+        )
     ]
 )

@@ -23,6 +23,7 @@ app/**/xcuserdata/
 app/**/*.xcworkspace/xcuserdata/
 app/**/DerivedData/
 app/.build/
+NotetakerKit/.build/
 app/*.xcodeproj/project.xcworkspace/xcshareddata/
 
 # macOS
