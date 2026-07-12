@@ -1,13 +1,22 @@
 import Foundation
 
-// Phase 2 placeholder store: plain JSON in Application Support.
-// Phase 4 will replace this with encrypted persistence
-// (NSFileProtectionComplete-backed database) per docs/BUILD_PLAN.md.
+// Phase 4 encrypted store: session metadata and transcripts are AES-GCM
+// encrypted at rest (see SessionCrypto/KeychainKeyStore). Legacy Phase 2
+// plaintext stores are migrated transparently on first load.
+//
+// Audio files are not CryptoKit-encrypted — that would complicate the
+// recorder's streaming write path. Instead:
+//   - iOS: NSFileProtectionComplete is applied when a recording is
+//     finalized (not while streaming, so a recording that spans a device
+//     lock isn't cut off).
+//   - macOS: there is no per-file Data Protection for third-party apps;
+//     at-rest encryption relies on FileVault.
 @MainActor
 public final class SessionStore: ObservableObject {
     @Published public private(set) var sessions: [RecordingSession] = []
 
     private let fileManager = FileManager.default
+    private var crypto: SessionCrypto?
 
     public init() {
         try? load()
@@ -38,7 +47,14 @@ public final class SessionStore: ObservableObject {
         }
     }
 
-    private var indexFileURL: URL {
+    private var encryptedIndexFileURL: URL {
+        get throws {
+            try baseDirectory.appendingPathComponent("sessions.enc")
+        }
+    }
+
+    /// Phase 2 plaintext index, kept only to migrate from.
+    private var legacyIndexFileURL: URL {
         get throws {
             try baseDirectory.appendingPathComponent("sessions.json")
         }
@@ -56,6 +72,10 @@ public final class SessionStore: ObservableObject {
     public func add(_ session: RecordingSession) {
         sessions.insert(session, at: 0)
         try? save()
+        // The recording just finished streaming to disk; protect it now.
+        if let url = try? audioFileURL(for: session) {
+            applyFileProtection(to: url)
+        }
     }
 
     public func update(_ session: RecordingSession) {
@@ -72,21 +92,55 @@ public final class SessionStore: ObservableObject {
         try? save()
     }
 
+    private func cipher() throws -> SessionCrypto {
+        if let crypto { return crypto }
+        let created = try SessionCrypto()
+        crypto = created
+        return created
+    }
+
     private func load() throws {
-        let url = try indexFileURL
-        guard fileManager.fileExists(atPath: url.path) else { return }
-        let data = try Data(contentsOf: url)
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        sessions = try decoder.decode([RecordingSession].self, from: data)
-            .sorted { $0.createdAt > $1.createdAt }
+
+        let encryptedURL = try encryptedIndexFileURL
+        let legacyURL = try legacyIndexFileURL
+
+        if fileManager.fileExists(atPath: encryptedURL.path) {
+            let plaintext = try cipher().open(Data(contentsOf: encryptedURL))
+            sessions = try decoder.decode([RecordingSession].self, from: plaintext)
+                .sorted { $0.createdAt > $1.createdAt }
+        } else if fileManager.fileExists(atPath: legacyURL.path) {
+            // One-time migration from the Phase 2 plaintext store. The
+            // plaintext file is deleted only after the encrypted index has
+            // been written successfully, so a failure cannot lose data.
+            let data = try Data(contentsOf: legacyURL)
+            sessions = try decoder.decode([RecordingSession].self, from: data)
+                .sorted { $0.createdAt > $1.createdAt }
+            try save()
+            try fileManager.removeItem(at: legacyURL)
+        }
     }
 
     private func save() throws {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        let data = try encoder.encode(sessions)
-        try data.write(to: indexFileURL, options: .atomic)
+        let plaintext = try encoder.encode(sessions)
+        let sealed = try cipher().seal(plaintext)
+        let url = try encryptedIndexFileURL
+        try sealed.write(to: url, options: .atomic)
+        applyFileProtection(to: url)
+    }
+
+    /// iOS: full Data Protection once a file is finalized. macOS: no-op —
+    /// third-party apps have no per-file protection there; FileVault covers
+    /// encryption at rest (see header comment).
+    private func applyFileProtection(to url: URL) {
+        #if os(iOS)
+        try? fileManager.setAttributes(
+            [.protectionKey: FileProtectionType.complete],
+            ofItemAtPath: url.path
+        )
+        #endif
     }
 }
