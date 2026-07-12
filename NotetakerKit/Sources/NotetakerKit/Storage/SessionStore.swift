@@ -84,6 +84,31 @@ public final class SessionStore: ObservableObject {
         try? save()
     }
 
+    /// Assigns `speaker` to the given segments (one turn's worth) of the
+    /// session's transcript.
+    public func setSpeaker(_ speaker: String, forSegments segmentIDs: Set<UUID>, in session: RecordingSession) {
+        let name = speaker.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, var transcript = session.transcript else { return }
+        for index in transcript.indices where segmentIDs.contains(transcript[index].id) {
+            transcript[index].speaker = name
+        }
+        var updated = session
+        updated.transcript = transcript
+        update(updated)
+    }
+
+    /// Renames a speaker across every turn in the session.
+    public func renameSpeaker(_ oldName: String, to newName: String, in session: RecordingSession) {
+        let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, name != oldName, var transcript = session.transcript else { return }
+        for index in transcript.indices where Diarizer.label(for: transcript[index]) == oldName {
+            transcript[index].speaker = name
+        }
+        var updated = session
+        updated.transcript = transcript
+        update(updated)
+    }
+
     public func delete(_ session: RecordingSession) {
         sessions.removeAll { $0.id == session.id }
         if let url = try? audioFileURL(for: session) {

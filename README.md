@@ -52,7 +52,7 @@ build sequence.
 - [x] Recording UI
 - [x] On-device transcription (WhisperKit)
 - [x] Local encrypted storage
-- [ ] Speaker diarization v1
+- [x] Speaker diarization v1
 - [x] Cloud VM infra (Terraform + cloud-init) — starter version in this repo
 - [x] Summarizer service (FastAPI + Ollama) — starter version in this repo
 - [ ] Networking client in app
