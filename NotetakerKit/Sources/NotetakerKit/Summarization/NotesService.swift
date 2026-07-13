@@ -71,6 +71,12 @@ public final class NotesService: ObservableObject {
                     guard var updated = store.sessions.first(where: { $0.id == sessionID }) else { break }
                     updated.notes = notes
                     updated.notesPending = nil
+                    // Auto-title from the generated notes, but never clobber a
+                    // title the user set themselves.
+                    if let title = notes.title?.trimmingCharacters(in: .whitespacesAndNewlines),
+                       !title.isEmpty, updated.userRenamed != true {
+                        updated.title = title
+                    }
                     store.update(updated)
                     self.status[sessionID] = nil
                     self.tasks[sessionID] = nil

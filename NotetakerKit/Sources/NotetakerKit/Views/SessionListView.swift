@@ -6,6 +6,7 @@ public struct SessionListView: View {
     @StateObject private var notesService = NotesService()
     @Environment(\.scenePhase) private var scenePhase
     @State private var showingSettings = false
+    @State private var showingRecorder = false
 
     public init() {}
 
@@ -51,14 +52,26 @@ public struct SessionListView: View {
                     notesService: notesService
                 )
             }
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    NavigationLink {
-                        RecordingView(store: store, transcription: transcription)
-                    } label: {
-                        Label("Record", systemImage: "record.circle")
-                    }
+            .safeAreaInset(edge: .bottom) {
+                Button {
+                    showingRecorder = true
+                } label: {
+                    Label("Record", systemImage: "mic.fill")
+                        .font(.headline)
+                        .frame(maxWidth: 280)
+                        .padding(.vertical, 8)
                 }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .tint(.red)
+                .keyboardShortcut("r", modifiers: .command)
+                .padding()
+            }
+            .navigationDestination(isPresented: $showingRecorder) {
+                // autoStart: one tap on Record starts capturing immediately.
+                RecordingView(store: store, transcription: transcription, autoStart: true)
+            }
+            .toolbar {
                 ToolbarItem {
                     Button {
                         showingSettings = true

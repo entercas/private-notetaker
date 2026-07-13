@@ -15,6 +15,9 @@ public struct RecordingSession: Identifiable, Codable, Equatable, Hashable {
     /// (summarizer VM unreachable, app quit mid-request). Persisted so the
     /// offline queue can resume on the next launch.
     public var notesPending: Bool?
+    /// true = the user renamed this session manually; auto-titling from
+    /// generated notes must never overwrite it.
+    public var userRenamed: Bool?
 
     public init(
         id: UUID = UUID(),
@@ -24,7 +27,8 @@ public struct RecordingSession: Identifiable, Codable, Equatable, Hashable {
         audioFileName: String,
         transcript: [TranscriptSegment]? = nil,
         notes: MeetingNotes? = nil,
-        notesPending: Bool? = nil
+        notesPending: Bool? = nil,
+        userRenamed: Bool? = nil
     ) {
         self.id = id
         self.title = title
@@ -34,5 +38,6 @@ public struct RecordingSession: Identifiable, Codable, Equatable, Hashable {
         self.transcript = transcript
         self.notes = notes
         self.notesPending = notesPending
+        self.userRenamed = userRenamed
     }
 }

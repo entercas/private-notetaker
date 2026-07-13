@@ -5,10 +5,12 @@ public struct RecordingView: View {
     @ObservedObject private var transcription: TranscriptionService
     @StateObject private var recorder = AudioRecorder()
     @State private var errorMessage: String?
+    private let autoStart: Bool
 
-    public init(store: SessionStore, transcription: TranscriptionService) {
+    public init(store: SessionStore, transcription: TranscriptionService, autoStart: Bool = false) {
         self.store = store
         self.transcription = transcription
+        self.autoStart = autoStart
     }
 
     public var body: some View {
@@ -64,6 +66,15 @@ public struct RecordingView: View {
         } message: {
             Text(errorMessage ?? "")
         }
+        .task {
+            // One-tap record from the session list: recording begins as soon
+            // as this screen appears. AudioRecorder.start() awaits the mic
+            // permission prompt first, so a first-run grant flows straight
+            // into recording without a second tap.
+            if autoStart && !recorder.isRecording {
+                await startRecording()
+            }
+        }
         .onDisappear {
             if recorder.isRecording {
                 finishRecording()
@@ -75,14 +86,16 @@ public struct RecordingView: View {
         if recorder.isRecording {
             finishRecording()
         } else {
-            Task {
-                do {
-                    let url = try store.newRecordingURL()
-                    try await recorder.start(writingTo: url)
-                } catch {
-                    errorMessage = error.localizedDescription
-                }
-            }
+            Task { await startRecording() }
+        }
+    }
+
+    private func startRecording() async {
+        do {
+            let url = try store.newRecordingURL()
+            try await recorder.start(writingTo: url)
+        } catch {
+            errorMessage = error.localizedDescription
         }
     }
 

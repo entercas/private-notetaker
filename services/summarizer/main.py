@@ -36,6 +36,8 @@ class SummarizeResponse(BaseModel):
     summary: str
     key_points: list[str]
     action_items: list[str]
+    # Short generated meeting title; empty string when the model omits it.
+    title: str = ""
 
 
 PROMPT_TEMPLATE = """You are taking notes on a meeting transcript. Read the transcript below \
@@ -48,6 +50,7 @@ Transcript:
 
 Respond ONLY with valid JSON, no preamble, no markdown fences, in exactly this shape:
 {{
+  "title": "2-4 word meeting title",
   "summary": "2-4 sentence summary of what was discussed",
   "key_points": ["short bullet", "short bullet"],
   "action_items": ["who owns what, if stated"]
@@ -92,6 +95,7 @@ async def summarize(req: SummarizeRequest) -> SummarizeResponse:
             summary=parsed.get("summary", ""),
             key_points=parsed.get("key_points", []),
             action_items=parsed.get("action_items", []),
+            title=parsed.get("title", ""),
         )
     except (json.JSONDecodeError, KeyError) as e:
         raise HTTPException(

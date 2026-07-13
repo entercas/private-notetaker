@@ -84,6 +84,17 @@ public final class SessionStore: ObservableObject {
         try? save()
     }
 
+    /// Renames the session and marks it user-renamed so auto-titling from
+    /// generated notes never overwrites it.
+    public func rename(_ session: RecordingSession, to title: String) {
+        let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        var updated = session
+        updated.title = name
+        updated.userRenamed = true
+        update(updated)
+    }
+
     /// Assigns `speaker` to the given segments (one turn's worth) of the
     /// session's transcript.
     public func setSpeaker(_ speaker: String, forSegments segmentIDs: Set<UUID>, in session: RecordingSession) {

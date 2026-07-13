@@ -56,7 +56,7 @@ build sequence.
 - [x] Cloud VM infra (Terraform + cloud-init) — starter version in this repo
 - [x] Summarizer service (FastAPI + Ollama) — starter version in this repo
 - [x] Networking client in app
-- [ ] Notes display + sharing UI
+- [x] Notes display + sharing UI
 - [ ] iPhone ↔ Mac sync
 - [ ] Security hardening pass
 

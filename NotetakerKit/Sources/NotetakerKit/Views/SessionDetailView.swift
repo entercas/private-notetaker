@@ -1,16 +1,15 @@
 import SwiftUI
+#if os(iOS)
+import UIKit
+#else
+import AppKit
+#endif
 
 public struct SessionDetailView: View {
-    private enum SpeakerPrompt: Identifiable {
+    private enum Prompt {
         case newSpeaker(turnSegmentIDs: Set<UUID>)
-        case rename(oldName: String)
-
-        var id: String {
-            switch self {
-            case .newSpeaker: return "new"
-            case let .rename(oldName): return "rename-\(oldName)"
-            }
-        }
+        case renameSpeaker(oldName: String)
+        case renameSession
     }
 
     @ObservedObject private var store: SessionStore
@@ -18,8 +17,8 @@ public struct SessionDetailView: View {
     @ObservedObject private var notesService: NotesService
     private let sessionID: UUID
 
-    @State private var speakerPrompt: SpeakerPrompt?
-    @State private var speakerNameInput = ""
+    @State private var prompt: Prompt?
+    @State private var promptInput = ""
 
     public init(
         sessionID: UUID,
@@ -71,9 +70,34 @@ public struct SessionDetailView: View {
         .listStyle(.inset)
         #endif
         .alert(promptTitle, isPresented: promptPresented) {
-            TextField("Speaker name", text: $speakerNameInput)
-            Button("OK") { commitSpeakerPrompt(session: session) }
+            TextField(promptPlaceholder, text: $promptInput)
+            Button("OK") { commitPrompt(session: session) }
             Button("Cancel", role: .cancel) {}
+        }
+        .toolbar {
+            ToolbarItem {
+                ShareLink(
+                    item: SessionExporter.markdown(for: session),
+                    subject: Text(session.title)
+                )
+            }
+            if session.notes != nil {
+                ToolbarItem {
+                    Button {
+                        copyNotes(session)
+                    } label: {
+                        Label("Copy Notes", systemImage: "doc.on.doc")
+                    }
+                }
+            }
+            ToolbarItem {
+                Button {
+                    promptInput = session.title
+                    prompt = .renameSession
+                } label: {
+                    Label("Rename", systemImage: "pencil")
+                }
+            }
         }
     }
 
@@ -179,13 +203,13 @@ public struct SessionDetailView: View {
                             }
                         }
                         Button("New Speaker…") {
-                            speakerNameInput = ""
-                            speakerPrompt = .newSpeaker(turnSegmentIDs: turn.segmentIDs)
+                            promptInput = ""
+                            prompt = .newSpeaker(turnSegmentIDs: turn.segmentIDs)
                         }
                     }
                     Button("Rename \"\(turn.speaker)\"…") {
-                        speakerNameInput = turn.speaker
-                        speakerPrompt = .rename(oldName: turn.speaker)
+                        promptInput = turn.speaker
+                        prompt = .renameSpeaker(oldName: turn.speaker)
                     }
                 } label: {
                     Label(turn.speaker, systemImage: "person.fill")
@@ -204,28 +228,47 @@ public struct SessionDetailView: View {
     }
 
     private var promptTitle: String {
-        switch speakerPrompt {
-        case .rename: return "Rename Speaker"
+        switch prompt {
+        case .renameSpeaker: return "Rename Speaker"
+        case .renameSession: return "Rename Recording"
         default: return "New Speaker"
         }
     }
 
+    private var promptPlaceholder: String {
+        if case .renameSession = prompt { return "Title" }
+        return "Speaker name"
+    }
+
     private var promptPresented: Binding<Bool> {
         Binding(
-            get: { speakerPrompt != nil },
-            set: { if !$0 { speakerPrompt = nil } }
+            get: { prompt != nil },
+            set: { if !$0 { prompt = nil } }
         )
     }
 
-    private func commitSpeakerPrompt(session: RecordingSession) {
-        guard let prompt = speakerPrompt else { return }
+    private func commitPrompt(session: RecordingSession) {
         switch prompt {
         case let .newSpeaker(turnSegmentIDs):
-            store.setSpeaker(speakerNameInput, forSegments: turnSegmentIDs, in: session)
-        case let .rename(oldName):
-            store.renameSpeaker(oldName, to: speakerNameInput, in: session)
+            store.setSpeaker(promptInput, forSegments: turnSegmentIDs, in: session)
+        case let .renameSpeaker(oldName):
+            store.renameSpeaker(oldName, to: promptInput, in: session)
+        case .renameSession:
+            store.rename(session, to: promptInput)
+        case nil:
+            break
         }
-        speakerPrompt = nil
+        prompt = nil
+    }
+
+    private func copyNotes(_ session: RecordingSession) {
+        guard let text = SessionExporter.notesMarkdown(for: session) else { return }
+        #if os(iOS)
+        UIPasteboard.general.string = text
+        #else
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        #endif
     }
 
     private var modelStatusText: String {
