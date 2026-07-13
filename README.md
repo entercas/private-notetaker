@@ -55,7 +55,7 @@ build sequence.
 - [x] Speaker diarization v1
 - [x] Cloud VM infra (Terraform + cloud-init) — starter version in this repo
 - [x] Summarizer service (FastAPI + Ollama) — starter version in this repo
-- [ ] Networking client in app
+- [x] Networking client in app
 - [ ] Notes display + sharing UI
 - [ ] iPhone ↔ Mac sync
 - [ ] Security hardening pass

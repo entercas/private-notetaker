@@ -3,6 +3,9 @@ import SwiftUI
 public struct SessionListView: View {
     @StateObject private var store = SessionStore()
     @StateObject private var transcription = TranscriptionService()
+    @StateObject private var notesService = NotesService()
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var showingSettings = false
 
     public init() {}
 
@@ -41,7 +44,12 @@ public struct SessionListView: View {
             }
             .navigationTitle("Sessions")
             .navigationDestination(for: UUID.self) { sessionID in
-                SessionDetailView(sessionID: sessionID, store: store, transcription: transcription)
+                SessionDetailView(
+                    sessionID: sessionID,
+                    store: store,
+                    transcription: transcription,
+                    notesService: notesService
+                )
             }
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
@@ -50,6 +58,24 @@ public struct SessionListView: View {
                     } label: {
                         Label("Record", systemImage: "record.circle")
                     }
+                }
+                ToolbarItem {
+                    Button {
+                        showingSettings = true
+                    } label: {
+                        Label("Settings", systemImage: "gearshape")
+                    }
+                }
+            }
+            .sheet(isPresented: $showingSettings) {
+                SummarizerSettingsView()
+            }
+            .task {
+                notesService.resumePending(in: store)
+            }
+            .onChange(of: scenePhase) { _, newPhase in
+                if newPhase == .active {
+                    notesService.resumePending(in: store)
                 }
             }
         }
@@ -89,7 +115,11 @@ struct SessionRowView: View {
                     .font(.caption)
                     .foregroundStyle(.red)
             case nil:
-                if session.transcript != nil {
+                if session.notes != nil {
+                    Label("Notes ready", systemImage: "sparkles")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else if session.transcript != nil {
                     Label("Transcribed", systemImage: "text.quote")
                         .font(.caption)
                         .foregroundStyle(.secondary)

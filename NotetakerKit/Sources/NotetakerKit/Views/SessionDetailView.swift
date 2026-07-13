@@ -15,15 +15,22 @@ public struct SessionDetailView: View {
 
     @ObservedObject private var store: SessionStore
     @ObservedObject private var transcription: TranscriptionService
+    @ObservedObject private var notesService: NotesService
     private let sessionID: UUID
 
     @State private var speakerPrompt: SpeakerPrompt?
     @State private var speakerNameInput = ""
 
-    public init(sessionID: UUID, store: SessionStore, transcription: TranscriptionService) {
+    public init(
+        sessionID: UUID,
+        store: SessionStore,
+        transcription: TranscriptionService,
+        notesService: NotesService
+    ) {
         self.sessionID = sessionID
         self.store = store
         self.transcription = transcription
+        self.notesService = notesService
     }
 
     private var session: RecordingSession? {
@@ -49,6 +56,13 @@ public struct SessionDetailView: View {
                 LabeledContent("Duration", value: Duration.seconds(session.duration).formatted(.time(pattern: .minuteSecond)))
             }
 
+            if session.notes != nil || notesService.status[session.id] != nil
+                || session.transcript?.isEmpty == false {
+                Section("Notes") {
+                    notesSection(for: session)
+                }
+            }
+
             Section("Transcript") {
                 transcriptSection(for: session)
             }
@@ -60,6 +74,55 @@ public struct SessionDetailView: View {
             TextField("Speaker name", text: $speakerNameInput)
             Button("OK") { commitSpeakerPrompt(session: session) }
             Button("Cancel", role: .cancel) {}
+        }
+    }
+
+    @ViewBuilder
+    private func notesSection(for session: RecordingSession) -> some View {
+        if let notes = session.notes {
+            Text(notes.summary)
+            if !notes.keyPoints.isEmpty {
+                bulletList(title: "Key Points", items: notes.keyPoints, bullet: "•")
+            }
+            if !notes.actionItems.isEmpty {
+                bulletList(title: "Action Items", items: notes.actionItems, bullet: "→")
+            }
+        } else {
+            switch notesService.status[session.id] {
+            case .generating:
+                HStack(spacing: 12) {
+                    ProgressView()
+                    Text("Generating notes… this can take a minute.")
+                        .foregroundStyle(.secondary)
+                }
+            case .waitingForConnection:
+                Label("Waiting for connection to the summarizer…", systemImage: "wifi.slash")
+                    .foregroundStyle(.secondary)
+            case let .failed(message):
+                VStack(alignment: .leading, spacing: 8) {
+                    Label(message, systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.red)
+                    Button("Retry") {
+                        notesService.requestNotes(for: session, in: store)
+                    }
+                }
+            case nil:
+                Button {
+                    notesService.requestNotes(for: session, in: store)
+                } label: {
+                    Label("Generate Notes", systemImage: "sparkles")
+                }
+            }
+        }
+    }
+
+    private func bulletList(title: String, items: [String], bullet: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.subheadline.bold())
+            ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                Text("\(bullet) \(item)")
+            }
         }
     }
 
