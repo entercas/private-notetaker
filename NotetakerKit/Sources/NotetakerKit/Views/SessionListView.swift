@@ -31,6 +31,13 @@ public struct SessionListView: View {
                                 }
                             }
                         }
+                        if let advice = transcription.batteryAdvice {
+                            Section {
+                                Label(advice, systemImage: "battery.25")
+                                    .font(.caption)
+                                    .foregroundStyle(.orange)
+                            }
+                        }
                         ForEach(store.sessions) { session in
                             NavigationLink(value: session.id) {
                                 SessionRowView(
@@ -81,7 +88,7 @@ public struct SessionListView: View {
                 }
             }
             .sheet(isPresented: $showingSettings) {
-                SummarizerSettingsView()
+                SummarizerSettingsView(transcription: transcription)
             }
             .task {
                 notesService.resumePending(in: store)

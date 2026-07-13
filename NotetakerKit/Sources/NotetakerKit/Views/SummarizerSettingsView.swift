@@ -2,14 +2,35 @@ import SwiftUI
 
 struct SummarizerSettingsView: View {
     @Environment(\.dismiss) private var dismiss
+    @ObservedObject var transcription: TranscriptionService
     @AppStorage(SummarizerClient.baseURLDefaultsKey)
     private var baseURL = SummarizerClient.defaultBaseURL
     @AppStorage(AppLock.enabledDefaultsKey)
     private var appLockEnabled = false
+    @AppStorage(TranscriptionModel.defaultsKey)
+    private var selectedModelRawValue = TranscriptionModel.medium.rawValue
 
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    ForEach(TranscriptionModel.allCases) { model in
+                        modelRow(for: model)
+                    }
+                    if case let .downloading(fraction) = transcription.modelState {
+                        HStack(spacing: 12) {
+                            ProgressView(value: fraction)
+                            Text("Downloading… \(Int(fraction * 100))%")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                } header: {
+                    Text("Transcription Model")
+                } footer: {
+                    Text("Models are downloaded once from Hugging Face and cached on-device — the only third-party network access in the app. Larger models are more accurate but slower and use more power.")
+                }
+
                 Section {
                     TextField("Base URL", text: $baseURL)
                         .autocorrectionDisabled()
@@ -40,7 +61,33 @@ struct SummarizerSettingsView: View {
             }
         }
         #if os(macOS)
-        .frame(minWidth: 440, minHeight: 200)
+        .frame(minWidth: 440, minHeight: 420)
         #endif
+    }
+
+    private func modelRow(for model: TranscriptionModel) -> some View {
+        Button {
+            guard model.rawValue != selectedModelRawValue else { return }
+            selectedModelRawValue = model.rawValue
+            transcription.modelSelectionChanged()
+        } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(model.displayName)
+                    Text(model.isDownloaded
+                        ? "\(model.approximateDownloadSize) · Downloaded"
+                        : model.approximateDownloadSize)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                if model.rawValue == selectedModelRawValue {
+                    Image(systemName: "checkmark")
+                        .foregroundStyle(.tint)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }

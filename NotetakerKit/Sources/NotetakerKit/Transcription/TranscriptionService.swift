@@ -27,17 +27,32 @@ public final class TranscriptionService: ObservableObject {
     /// Per-session transcription status. Absent = not in flight; a session
     /// with a non-nil transcript is done.
     @Published public private(set) var status: [UUID: SessionStatus] = [:]
+    /// Low-battery heads-up shown while heavy transcriptions are queued.
+    @Published public private(set) var batteryAdvice: String?
 
-    private let modelVariant = "base"
     private var whisperKit: WhisperKit?
+    private var loadedModel: TranscriptionModel?
     private var loadTask: Task<WhisperKit, Error>?
+    private var loadTaskModel: TranscriptionModel?
 
     public init() {}
+
+    /// Call after the user picks a different model in settings: drops the
+    /// old model and immediately downloads/loads the new one so the existing
+    /// progress UI reflects the switch.
+    public func modelSelectionChanged() {
+        guard TranscriptionModel.selected != loadedModel || whisperKit == nil else { return }
+        Task {
+            // Errors surface through modelState; nothing else to do here.
+            _ = try? await loadedWhisperKit()
+        }
+    }
 
     /// Transcribes the session's audio and writes the result back to `store`.
     public func transcribe(_ session: RecordingSession, in store: SessionStore) {
         guard status[session.id] != .transcribing else { return }
         status[session.id] = .transcribing
+        updateBatteryAdvice()
 
         Task {
             do {
@@ -65,7 +80,16 @@ public final class TranscriptionService: ObservableObject {
             } catch {
                 status[session.id] = .failed(error.localizedDescription)
             }
+            if !status.values.contains(.transcribing) {
+                batteryAdvice = nil
+            }
         }
+    }
+
+    private func updateBatteryAdvice() {
+        let model = TranscriptionModel.selected
+        guard model.isLarge, let level = BatteryStatus.dischargingLevel(), level < 0.3 else { return }
+        batteryAdvice = "Battery at \(Int(level * 100))% — the \(model.displayName) model uses significant power. Consider plugging in."
     }
 
     /// Defense in depth behind skipSpecialTokens: strips any `<|...|>` tokens
@@ -79,25 +103,37 @@ public final class TranscriptionService: ObservableObject {
         return text
     }
 
-    /// Downloads (first run only) and loads the Whisper model exactly once,
-    /// even under concurrent transcription requests.
+    /// Downloads (first use of a variant only) and loads the selected Whisper
+    /// model exactly once, even under concurrent transcription requests.
+    /// Switching models in settings drops the previous instance and loads the
+    /// newly selected one.
     private func loadedWhisperKit() async throws -> WhisperKit {
-        if let whisperKit {
+        let model = TranscriptionModel.selected
+        if let whisperKit, loadedModel == model {
             return whisperKit
         }
-        if let loadTask {
+        if let loadTask, loadTaskModel == model {
             return try await loadTask.value
         }
 
-        let variant = modelVariant
-        let task = Task { [weak self] in
-            await MainActor.run { self?.modelState = .downloading(0) }
+        // Different model than whatever is loaded/loading: start fresh.
+        whisperKit = nil
+        loadedModel = nil
 
-            // Fast no-op against the local cache when the model is already
-            // downloaded; otherwise this is the one-time network fetch.
-            let modelFolder = try await WhisperKit.download(variant: variant) { progress in
-                Task { @MainActor [weak self] in
-                    self?.modelState = .downloading(progress.fractionCompleted)
+        let task = Task { [weak self] in
+            let modelFolder: URL
+            if model.isDownloaded {
+                // Offline-first: the files are already on disk, so the model
+                // must load with zero network access (airplane mode works).
+                // WhisperKit.download() always makes a hub metadata request
+                // even when cached, which is why it is bypassed entirely here.
+                modelFolder = model.localFolderURL
+            } else {
+                await MainActor.run { self?.modelState = .downloading(0) }
+                modelFolder = try await WhisperKit.download(variant: model.variant) { progress in
+                    Task { @MainActor [weak self] in
+                        self?.modelState = .downloading(progress.fractionCompleted)
+                    }
                 }
             }
 
@@ -113,15 +149,22 @@ public final class TranscriptionService: ObservableObject {
             return try await WhisperKit(config)
         }
         loadTask = task
+        loadTaskModel = model
 
         do {
             let kit = try await task.value
-            whisperKit = kit
-            modelState = .ready
+            // Adopt the result only if no newer selection superseded this load.
+            if loadTaskModel == model {
+                whisperKit = kit
+                loadedModel = model
+                modelState = .ready
+            }
             return kit
         } catch {
-            loadTask = nil
-            modelState = .failed(error.localizedDescription)
+            if loadTaskModel == model {
+                loadTask = nil
+                modelState = .failed(error.localizedDescription)
+            }
             throw error
         }
     }
