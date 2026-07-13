@@ -81,6 +81,16 @@ public struct RecordingView: View {
                 await startRecording()
             }
         }
+        .onChange(of: recorder.interruptionMessage) { _, message in
+            // The recorder stopped itself (unrecoverable route change).
+            // Finalize the partial recording so no audio is lost, then
+            // explain why it ended.
+            guard let message else { return }
+            if !recorder.isRecording, recorder.currentFileURL != nil {
+                finishRecording()
+            }
+            errorMessage = message
+        }
         .onDisappear {
             if recorder.isRecording {
                 finishRecording()

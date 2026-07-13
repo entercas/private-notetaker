@@ -35,10 +35,16 @@ public final class AudioRecorder: ObservableObject {
 
     public private(set) var currentFileURL: URL?
 
+    /// Set when the recorder had to stop itself (e.g. an audio route change
+    /// it couldn't recover from) so the UI can finalize the partial recording
+    /// and explain what happened.
+    @Published public private(set) var interruptionMessage: String?
+
     private let engine = AVAudioEngine()
     private var file: AVAudioFile?
     private var timer: Timer?
     private var startDate: Date?
+    private var routeChangeObserver: (any NSObjectProtocol)?
 
     public init() {}
 
@@ -53,9 +59,17 @@ public final class AudioRecorder: ObservableObject {
             throw RecorderError.permissionDenied
         }
 
+        interruptionMessage = nil
+
         #if os(iOS)
+        // .allowBluetooth enables HFP so Bluetooth headset mics (AirPods) are
+        // eligible inputs. .allowBluetoothA2DP is deliberately omitted: A2DP
+        // is an output-only profile with no microphone channel, so it does
+        // nothing for a record-only session. The session must be active
+        // BEFORE the engine's input format is read below, or the route (and
+        // thus the format) may not reflect the Bluetooth device.
         let session = AVAudioSession.sharedInstance()
-        try session.setCategory(.record, mode: .default)
+        try session.setCategory(.record, mode: .default, options: [.allowBluetooth])
         try session.setActive(true)
         #endif
 
@@ -80,13 +94,7 @@ public final class AudioRecorder: ObservableObject {
             let file = try AVAudioFile(forWriting: fileURL, settings: format.settings)
             self.file = file
 
-            input.installTap(onBus: 0, bufferSize: 4096, format: format) { [weak self] buffer, _ in
-                try? file.write(from: buffer)
-                let level = Self.normalizedLevel(of: buffer)
-                Task { @MainActor in
-                    self?.level = level
-                }
-            }
+            try installTap(on: input, format: format, writingTo: file)
 
             engine.prepare()
             try engine.start()
@@ -108,6 +116,18 @@ public final class AudioRecorder: ObservableObject {
                 self.elapsed = Date.now.timeIntervalSince(start)
             }
         }
+
+        #if os(iOS)
+        routeChangeObserver = NotificationCenter.default.addObserver(
+            forName: AVAudioSession.routeChangeNotification,
+            object: AVAudioSession.sharedInstance(),
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.handleRouteChange()
+            }
+        }
+        #endif
     }
 
     /// Stops recording and returns the final duration. Safe to call in any
@@ -120,6 +140,11 @@ public final class AudioRecorder: ObservableObject {
         }
 
         teardownEngine()
+
+        if let routeChangeObserver {
+            NotificationCenter.default.removeObserver(routeChangeObserver)
+            self.routeChangeObserver = nil
+        }
 
         timer?.invalidate()
         timer = nil
@@ -142,6 +167,100 @@ public final class AudioRecorder: ObservableObject {
         engine.stop()
         file = nil
     }
+
+    /// Installs the recording tap. The tap always runs in the input's live
+    /// hardware format (anything else is the -10877 crash); when that format
+    /// differs from the file's (a route switched mid-recording), buffers are
+    /// converted so writes still match the file's processing format.
+    private func installTap(on input: AVAudioInputNode, format: AVAudioFormat, writingTo file: AVAudioFile) throws {
+        let fileFormat = file.processingFormat
+        let converter: AVAudioConverter?
+        if format == fileFormat {
+            converter = nil
+        } else {
+            guard let created = AVAudioConverter(from: format, to: fileFormat) else {
+                throw RecorderError.inputUnavailable(deviceName: inputDeviceName)
+            }
+            converter = created
+        }
+
+        input.installTap(onBus: 0, bufferSize: 4096, format: format) { [weak self] buffer, _ in
+            let writeBuffer: AVAudioPCMBuffer
+            if let converter {
+                guard let converted = Self.convert(buffer, with: converter, to: fileFormat) else { return }
+                writeBuffer = converted
+            } else {
+                writeBuffer = buffer
+            }
+            try? file.write(from: writeBuffer)
+            let level = Self.normalizedLevel(of: buffer)
+            Task { @MainActor in
+                self?.level = level
+            }
+        }
+    }
+
+    /// Converts one tap buffer to the file's format (sample rate / channel
+    /// layout). Runs on the tap's render thread; the converter is used
+    /// serially from that single thread.
+    private static func convert(
+        _ buffer: AVAudioPCMBuffer,
+        with converter: AVAudioConverter,
+        to format: AVAudioFormat
+    ) -> AVAudioPCMBuffer? {
+        let ratio = format.sampleRate / buffer.format.sampleRate
+        let capacity = AVAudioFrameCount((Double(buffer.frameLength) * ratio).rounded(.up)) + 16
+        guard let output = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: capacity) else {
+            return nil
+        }
+        var fed = false
+        var conversionError: NSError?
+        converter.convert(to: output, error: &conversionError) { _, status in
+            if fed {
+                status.pointee = .noDataNow
+                return nil
+            }
+            fed = true
+            status.pointee = .haveData
+            return buffer
+        }
+        guard conversionError == nil, output.frameLength > 0 else { return nil }
+        return output
+    }
+
+    #if os(iOS)
+    /// Route changes (AirPods connecting/disconnecting, cable unplugged)
+    /// change the input node's hardware format, which invalidates the
+    /// running tap. Reinstall it in the new format — converting into the
+    /// already-open file — instead of crashing or recording silence. If the
+    /// new route is unusable, end the recording cleanly and tell the UI.
+    private func handleRouteChange() {
+        inputDeviceName = Self.currentInputDeviceName()
+        guard isRecording else { return }
+        do {
+            try restartTapForNewRoute()
+        } catch {
+            stop()
+            interruptionMessage = "Recording stopped: the audio input changed and could not be resumed. \(error.localizedDescription)"
+        }
+    }
+
+    private func restartTapForNewRoute() throws {
+        guard let file else { return }
+        let input = engine.inputNode
+        input.removeTap(onBus: 0)
+        engine.stop()
+
+        let format = input.inputFormat(forBus: 0)
+        guard format.sampleRate > 0, format.channelCount > 0 else {
+            throw RecorderError.inputUnavailable(deviceName: inputDeviceName)
+        }
+
+        try installTap(on: input, format: format, writingTo: file)
+        engine.prepare()
+        try engine.start()
+    }
+    #endif
 
     /// Name of the input AVAudioEngine will capture from (the system default
     /// input). Purely informational — reading it never touches the network.
