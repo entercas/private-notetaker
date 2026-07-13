@@ -54,6 +54,12 @@ public struct RecordingView: View {
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
 
+            if recorder.isRecording, let deviceName = recorder.inputDeviceName {
+                Label("Recording from: \(deviceName)", systemImage: "mic")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
             Spacer()
         }
         .padding()

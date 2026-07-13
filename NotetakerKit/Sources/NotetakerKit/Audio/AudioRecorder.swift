@@ -9,13 +9,16 @@ import Foundation
 public final class AudioRecorder: ObservableObject {
     public enum RecorderError: LocalizedError {
         case permissionDenied
-        case inputUnavailable
+        case inputUnavailable(deviceName: String?)
 
         public var errorDescription: String? {
             switch self {
             case .permissionDenied:
                 return "Microphone access was denied. Enable it in Settings to record."
-            case .inputUnavailable:
+            case let .inputUnavailable(deviceName):
+                if let deviceName {
+                    return "The audio input “\(deviceName)” reported no usable format. Try a different microphone or check its connection."
+                }
                 return "No usable audio input was found. Check that a microphone is connected."
             }
         }
@@ -25,6 +28,10 @@ public final class AudioRecorder: ObservableObject {
     @Published public private(set) var elapsed: TimeInterval = 0
     /// Normalized input level in 0...1, for the level meter.
     @Published public private(set) var level: Float = 0
+    /// Name of the input device audio is being captured from, so the UI can
+    /// make a wrong-device situation (e.g. a Bluetooth headset's mic) visible
+    /// instead of silently producing a near-empty recording.
+    @Published public private(set) var inputDeviceName: String?
 
     public private(set) var currentFileURL: URL?
 
@@ -58,11 +65,15 @@ public final class AudioRecorder: ObservableObject {
         // "nullptr == Tap()" assertion). Removing a nonexistent tap is harmless.
         input.removeTap(onBus: 0)
 
+        let deviceName = Self.currentInputDeviceName()
+        inputDeviceName = deviceName
+
         // Use the live hardware format, not the tap-output format — mismatched
         // formats are the other source of -10877.
         let format = input.inputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else {
-            throw RecorderError.inputUnavailable
+            inputDeviceName = nil
+            throw RecorderError.inputUnavailable(deviceName: deviceName)
         }
 
         do {
@@ -115,6 +126,7 @@ public final class AudioRecorder: ObservableObject {
         startDate = nil
         isRecording = false
         level = 0
+        inputDeviceName = nil
 
         #if os(iOS)
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
@@ -129,6 +141,16 @@ public final class AudioRecorder: ObservableObject {
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
         file = nil
+    }
+
+    /// Name of the input AVAudioEngine will capture from (the system default
+    /// input). Purely informational — reading it never touches the network.
+    private static func currentInputDeviceName() -> String? {
+        #if os(iOS)
+        return AVAudioSession.sharedInstance().currentRoute.inputs.first?.portName
+        #else
+        return AVCaptureDevice.default(for: .audio)?.localizedName
+        #endif
     }
 
     private static func requestMicrophonePermission() async -> Bool {

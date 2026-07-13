@@ -36,6 +36,7 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_NSMicrophoneUsageDescription: "PrivateNotetaker records meetings on this device only. Audio is stored locally and never leaves the device."
+        INFOPLIST_KEY_NSFaceIDUsageDescription: "Face ID unlocks the app when App Lock is enabled."
         SWIFT_VERSION: "5.9"
 
   PrivateNotetaker-macOS:
