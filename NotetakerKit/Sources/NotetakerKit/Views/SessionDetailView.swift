@@ -20,6 +20,10 @@ public struct SessionDetailView: View {
     @State private var prompt: Prompt?
     @State private var promptInput = ""
 
+    /// Matches the SummarizerClient request timeout: a single attempt older
+    /// than this should have timed out already, so something is wedged.
+    private static let stuckInterval: TimeInterval = 300
+
     public init(
         sessionID: UUID,
         store: SessionStore,
@@ -113,21 +117,43 @@ public struct SessionDetailView: View {
             }
         } else {
             switch notesService.status[session.id] {
-            case .generating:
-                HStack(spacing: 12) {
-                    ProgressView()
-                    Text("Generating notes… this can take a minute.")
-                        .foregroundStyle(.secondary)
+            case let .generating(since):
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 12) {
+                        ProgressView()
+                        Text("Generating notes… this can take a minute.")
+                            .foregroundStyle(.secondary)
+                    }
+                    // Escape hatch: if one attempt runs past the stuck
+                    // threshold, surface a manual retry so the user is
+                    // never stranded waiting on a wedged request.
+                    TimelineView(.periodic(from: since.addingTimeInterval(Self.stuckInterval), by: 60)) { context in
+                        if context.date.timeIntervalSince(since) >= Self.stuckInterval {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text("This is taking longer than expected.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                Button("Retry") {
+                                    notesService.retryNotes(for: session, in: store)
+                                }
+                            }
+                        }
+                    }
                 }
             case .waitingForConnection:
-                Label("Waiting for connection to the summarizer…", systemImage: "wifi.slash")
-                    .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 8) {
+                    Label("Waiting for connection to the summarizer…", systemImage: "wifi.slash")
+                        .foregroundStyle(.secondary)
+                    Button("Retry Now") {
+                        notesService.retryNotes(for: session, in: store)
+                    }
+                }
             case let .failed(message):
                 VStack(alignment: .leading, spacing: 8) {
                     Label(message, systemImage: "exclamationmark.triangle")
                         .foregroundStyle(.red)
                     Button("Retry") {
-                        notesService.requestNotes(for: session, in: store)
+                        notesService.retryNotes(for: session, in: store)
                     }
                 }
             case nil:
@@ -187,8 +213,8 @@ public struct SessionDetailView: View {
     }
 
     private func turnRow(for turn: SpeakerTurn, speakers: [String], session: RecordingSession) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 12) {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Menu {
                     Section("Assign to") {
                         ForEach(speakers, id: \.self) { speaker in
@@ -223,8 +249,9 @@ public struct SessionDetailView: View {
                     .foregroundStyle(.secondary)
             }
             Text(turn.text)
+                .padding(.leading, 8)
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 6)
     }
 
     private var promptTitle: String {

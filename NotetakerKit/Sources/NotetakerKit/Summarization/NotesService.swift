@@ -11,8 +11,10 @@ import Foundation
 @MainActor
 public final class NotesService: ObservableObject {
     public enum SessionStatus: Equatable {
-        /// Request in flight; the model can take a minute or more.
-        case generating
+        /// Request in flight; the model can take a minute or more. `since`
+        /// is when the current attempt started, so the UI can offer a manual
+        /// retry if it runs suspiciously long.
+        case generating(since: Date)
         /// VM unreachable — retrying automatically with backoff.
         case waitingForConnection
         /// Hard failure (server / decoding error); manual retry only.
@@ -26,10 +28,18 @@ public final class NotesService: ObservableObject {
 
     public init() {}
 
-    /// Manual trigger from the UI ("Generate Notes" / "Retry").
+    /// Initial trigger from the UI ("Generate Notes"). No-op while a request
+    /// is already in flight — use `retryNotes` to force a restart.
     public func requestNotes(for session: RecordingSession, in store: SessionStore) {
+        if case .generating = status[session.id] { return }
+        retryNotes(for: session, in: store)
+    }
+
+    /// Manual retry from any state: cancels the in-flight attempt or backoff
+    /// sleep (if any) and starts a fresh request with reset backoff. The UI
+    /// offers this on every non-success state so the user is never stranded.
+    public func retryNotes(for session: RecordingSession, in store: SessionStore) {
         guard let transcript = session.transcript, !transcript.isEmpty else { return }
-        guard status[session.id] != .generating else { return }
 
         var updated = session
         updated.notesPending = true
@@ -49,7 +59,7 @@ public final class NotesService: ObservableObject {
 
     private func start(sessionID: UUID, in store: SessionStore) {
         tasks[sessionID]?.cancel()
-        status[sessionID] = .generating
+        status[sessionID] = .generating(since: .now)
 
         tasks[sessionID] = Task { [weak self, weak store] in
             var attempt = 0
@@ -60,7 +70,7 @@ public final class NotesService: ObservableObject {
                     let transcript = session.transcript, !transcript.isEmpty
                 else { break } // session deleted — drop the request
 
-                self.status[sessionID] = .generating
+                self.status[sessionID] = .generating(since: .now)
                 do {
                     let notes = try await self.client.summarize(
                         transcript: transcript,
@@ -78,12 +88,20 @@ public final class NotesService: ObservableObject {
                         updated.title = title
                     }
                     store.update(updated)
-                    self.status[sessionID] = nil
-                    self.tasks[sessionID] = nil
+                    if !Task.isCancelled {
+                        self.status[sessionID] = nil
+                        self.tasks[sessionID] = nil
+                    }
                     return
                 } catch is URLError {
-                    // Endpoint unreachable or timed out — expected whenever
-                    // Tailscale is down. Keep notesPending and back off.
+                    // Endpoint unreachable or timed out — .timedOut (-1001)
+                    // is a URLError and lands here too. Expected whenever
+                    // Tailscale is down or the model runs past the request
+                    // timeout. Keep notesPending and back off.
+                    // A cancelled request also surfaces as URLError(.cancelled):
+                    // bail without touching status, which now belongs to the
+                    // manual-retry task that replaced us.
+                    if Task.isCancelled { return }
                     self.status[sessionID] = .waitingForConnection
                     attempt += 1
                     let delay = min(2.5 * pow(2, Double(attempt)), 300) // 5s, 10s, … cap 5 min
@@ -91,6 +109,7 @@ public final class NotesService: ObservableObject {
                 } catch {
                     // Server or decoding error — retrying won't help.
                     // notesPending stays set so a relaunch offers a retry too.
+                    if Task.isCancelled { return }
                     self.status[sessionID] = .failed(error.localizedDescription)
                     self.tasks[sessionID] = nil
                     return
