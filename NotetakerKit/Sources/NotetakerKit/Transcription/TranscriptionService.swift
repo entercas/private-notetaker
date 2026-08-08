@@ -121,32 +121,33 @@ public final class TranscriptionService: ObservableObject {
         loadedModel = nil
 
         let task = Task { [weak self] in
-            let modelFolder: URL
             if model.isDownloaded {
                 // Offline-first: the files are already on disk, so the model
                 // must load with zero network access (airplane mode works).
                 // WhisperKit.download() always makes a hub metadata request
                 // even when cached, which is why it is bypassed entirely here.
-                modelFolder = model.localFolderURL
-            } else {
-                await MainActor.run { self?.modelState = .downloading(0) }
-                modelFolder = try await WhisperKit.download(variant: model.variant) { progress in
-                    Task { @MainActor [weak self] in
-                        self?.modelState = .downloading(progress.fractionCompleted)
-                    }
+                await MainActor.run { self?.modelState = .loading }
+                do {
+                    return try await Self.load(modelFolder: model.localFolderURL)
+                } catch {
+                    // Corrupt or partial cache that still passed the
+                    // marker-file check (e.g. a weights blob truncated by an
+                    // interrupted download). Wipe it and fall through to a
+                    // fresh download instead of surfacing a CoreML parse
+                    // error on every transcription attempt.
+                    try? FileManager.default.removeItem(at: model.localFolderURL)
+                }
+            }
+
+            await MainActor.run { self?.modelState = .downloading(0) }
+            let modelFolder = try await WhisperKit.download(variant: model.variant) { progress in
+                Task { @MainActor [weak self] in
+                    self?.modelState = .downloading(progress.fractionCompleted)
                 }
             }
 
             await MainActor.run { self?.modelState = .loading }
-
-            let config = WhisperKitConfig(
-                modelFolder: modelFolder.path,
-                verbose: false,
-                logLevel: .error,
-                load: true,
-                download: false
-            )
-            return try await WhisperKit(config)
+            return try await Self.load(modelFolder: modelFolder)
         }
         loadTask = task
         loadTaskModel = model
@@ -167,5 +168,16 @@ public final class TranscriptionService: ObservableObject {
             }
             throw error
         }
+    }
+
+    private static func load(modelFolder: URL) async throws -> WhisperKit {
+        let config = WhisperKitConfig(
+            modelFolder: modelFolder.path,
+            verbose: false,
+            logLevel: .error,
+            load: true,
+            download: false
+        )
+        return try await WhisperKit(config)
     }
 }

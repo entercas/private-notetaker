@@ -8,7 +8,7 @@ struct SummarizerSettingsView: View {
     @AppStorage(AppLock.enabledDefaultsKey)
     private var appLockEnabled = false
     @AppStorage(TranscriptionModel.defaultsKey)
-    private var selectedModelRawValue = TranscriptionModel.medium.rawValue
+    private var selectedModelRawValue = TranscriptionModel.platformDefault.rawValue
 
     var body: some View {
         NavigationStack {
@@ -79,6 +79,13 @@ struct SummarizerSettingsView: View {
                         : model.approximateDownloadSize)
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                    #if os(iOS)
+                    if model.isLarge {
+                        Text("May exceed iPhone memory — the app can be terminated while loading this model.")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                    }
+                    #endif
                 }
                 Spacer()
                 if model.rawValue == selectedModelRawValue {
