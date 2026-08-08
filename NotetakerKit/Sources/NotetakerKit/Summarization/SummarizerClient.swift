@@ -8,24 +8,26 @@ import Foundation
 // Tailscale. Together with the one-time WhisperKit model download, this is
 // the only network access in the app.
 //
-// The default endpoint is a raw Tailscale IP over plain http. ATS blocks
-// that (raw IPs are NOT exempt, and NSExceptionDomains can't scope to a bare
-// IP), so both app targets set NSAllowsArbitraryLoads in project.yml. That's
-// acceptable here because the endpoint is only reachable inside the
-// WireGuard-encrypted Tailscale tunnel — transport is already encrypted.
-// Tightening this (Tailscale HTTPS certs via a MagicDNS hostname +
-// NSExceptionDomains) is a Phase 10 hardening item.
+// The endpoint is HTTPS on the VM's MagicDNS hostname: `tailscale serve` on
+// the VM terminates TLS (Tailscale-managed cert) and proxies to the FastAPI
+// service, which is bound to localhost only. Plain http to the raw Tailscale
+// IP is gone, and with it the NSAllowsArbitraryLoads ATS exception the app
+// used to need. The hostname resolves only inside the tailnet.
 public struct SummarizerClient {
-    /// The summarizer VM's Tailscale address. User-editable in Settings.
+    /// The summarizer VM's MagicDNS HTTPS address. User-editable in Settings.
     /// Stored in UserDefaults: the URL is routing config, not sensitive
     /// content — transcripts themselves live in the encrypted store.
-    public static let defaultBaseURL = "http://100.72.218.7:8787"
+    public static let defaultBaseURL = "https://private-notetaker-summarizer.taile0c028.ts.net"
+    /// The pre-HTTPS default; stored values matching it are migrated.
+    private static let legacyDefaultBaseURL = "http://100.72.218.7:8787"
     public static let baseURLDefaultsKey = "summarizerBaseURL"
 
     public static var baseURLString: String {
         let stored = UserDefaults.standard.string(forKey: baseURLDefaultsKey)?
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let stored, !stored.isEmpty else { return defaultBaseURL }
+        guard let stored, !stored.isEmpty, stored != legacyDefaultBaseURL else {
+            return defaultBaseURL
+        }
         return stored
     }
 

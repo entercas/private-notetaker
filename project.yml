@@ -17,18 +17,9 @@ targets:
       - path: App/iOS
     dependencies:
       - package: NotetakerKit
-    # ATS blocks plain http even to raw IP addresses, and NSExceptionDomains
-    # cannot scope an exception to a bare IP — so the summarizer client
-    # (http://<tailscale-ip>:8787) needs NSAllowsArbitraryLoads. Transport is
-    # still encrypted: the endpoint is reachable only inside the
-    # WireGuard-encrypted Tailscale tunnel. Tightening this (Tailscale HTTPS
-    # certs via a MagicDNS hostname + NSExceptionDomains) is a Phase 10
-    # hardening item.
-    info:
-      path: App/iOS/Info.plist
-      properties:
-        NSAppTransportSecurity:
-          NSAllowsArbitraryLoads: true
+    # No ATS exception: the summarizer is reached over HTTPS at its MagicDNS
+    # hostname (tailscale serve terminates TLS on the VM), so default ATS
+    # policy applies unmodified.
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.rahultn.privatenotetaker
@@ -52,12 +43,7 @@ targets:
       - path: App/macOS
     dependencies:
       - package: NotetakerKit
-    # See the iOS target's ATS comment — same exception, same rationale.
-    info:
-      path: App/macOS/Info.plist
-      properties:
-        NSAppTransportSecurity:
-          NSAllowsArbitraryLoads: true
+    # See the iOS target's ATS comment — HTTPS via MagicDNS, no exception.
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.rahultn.privatenotetaker.mac

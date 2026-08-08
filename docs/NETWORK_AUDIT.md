@@ -34,8 +34,9 @@ telemetry, analytics, or unexpected endpoints were found.**
 ## 2. `POST /summarize` to the user's own VM (permitted)
 
 - **Code path**: `NotesService` → `SummarizerClient.summarize(transcript:meetingTitle:)` →
-  `URLSession.data(for:)` against `http://100.72.218.7:8787/summarize` (user-editable base URL,
-  `summarizerBaseURL` in UserDefaults).
+  `URLSession.data(for:)` against
+  `https://private-notetaker-summarizer.taile0c028.ts.net/summarize` (user-editable base URL,
+  `summarizerBaseURL` in UserDefaults; the legacy plain-http default is migrated).
 - **What it sends**: JSON containing transcript text, speaker labels, segment timings, and the
   meeting title. Never audio, never audio-derived embeddings, never file paths.
 - **What it receives**: `{summary, key_points, action_items, title}`; stored in the encrypted
@@ -43,10 +44,12 @@ telemetry, analytics, or unexpected endpoints were found.**
 - **When**: only on explicit user action ("Generate Notes" / "Retry"), plus automatic retries
   of a user-initiated request that hasn't succeeded yet (offline queue).
 - **Why permitted**: transcript text to the user's own VM is the designed data flow. The VM has
-  no public ingress; the address is reachable only inside the user's WireGuard-encrypted
-  Tailscale tailnet, which is also why plain http + `NSAllowsArbitraryLoads` is acceptable
-  (see project.yml; migrating to MagicDNS + Tailscale HTTPS certs is a remaining hardening
-  item).
+  no public ingress; the MagicDNS hostname resolves only inside the user's tailnet. As of
+  2026-08-08 the endpoint is HTTPS: `tailscale serve` on the VM terminates TLS with a
+  Tailscale-managed certificate and proxies to the FastAPI service, which is bound to
+  localhost only. The `NSAllowsArbitraryLoads` ATS exception has been removed from both
+  targets; default ATS policy applies. Tailnet ACLs restrict the flow to the user's iPhone
+  and Mac reaching the VM on 443 (plus Mac→VM SSH).
 
 ## 3. FluidAudio diarization model download (one-time, permitted)
 
