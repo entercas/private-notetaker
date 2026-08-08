@@ -53,6 +53,7 @@ build sequence.
 - [x] On-device transcription (WhisperKit)
 - [x] Local encrypted storage
 - [x] Speaker diarization v1
+- [x] Speaker diarization v2 — on-device voice clustering (FluidAudio)
 - [x] Cloud VM infra (Terraform + cloud-init) — starter version in this repo
 - [x] Summarizer service (FastAPI + Ollama) — starter version in this repo
 - [x] Networking client in app
