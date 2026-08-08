@@ -1,4 +1,9 @@
 import SwiftUI
+#if os(iOS)
+import UIKit
+#else
+import AppKit
+#endif
 
 /// Full-page transcript for one session. Turn rows and the speaker
 /// assign/rename flows live here; SessionDetailView links in.
@@ -39,6 +44,27 @@ struct TranscriptView: View {
             }
         }
         .navigationTitle("Transcript")
+        .toolbar {
+            if let session, SessionExporter.transcriptMarkdown(for: session) != nil {
+                ToolbarItem {
+                    Button {
+                        copyTranscript(session)
+                    } label: {
+                        Label("Copy Transcript", systemImage: "doc.on.doc")
+                    }
+                }
+            }
+        }
+    }
+
+    private func copyTranscript(_ session: RecordingSession) {
+        guard let text = SessionExporter.transcriptMarkdown(for: session) else { return }
+        #if os(iOS)
+        UIPasteboard.general.string = text
+        #else
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        #endif
     }
 
     private func turnRow(for turn: SpeakerTurn, speakers: [String], session: RecordingSession) -> some View {

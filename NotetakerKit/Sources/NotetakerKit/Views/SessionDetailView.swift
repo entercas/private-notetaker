@@ -79,15 +79,6 @@ public struct SessionDetailView: View {
                     subject: Text(session.title)
                 )
             }
-            if session.notes != nil {
-                ToolbarItem {
-                    Button {
-                        copyNotes(session)
-                    } label: {
-                        Label("Copy Notes", systemImage: "doc.on.doc")
-                    }
-                }
-            }
             ToolbarItem {
                 Button {
                     promptInput = session.title
@@ -101,6 +92,8 @@ public struct SessionDetailView: View {
 
     @ViewBuilder
     private func notesSection(for session: RecordingSession) -> some View {
+        // Notes and generation status are independent: regeneration shows
+        // its progress below the existing notes instead of hiding them.
         if let notes = session.notes {
             Text(notes.summary)
             if !notes.keyPoints.isEmpty {
@@ -109,52 +102,82 @@ public struct SessionDetailView: View {
             if !notes.actionItems.isEmpty {
                 bulletList(title: "Action Items", items: notes.actionItems, bullet: "→")
             }
-        } else {
-            switch notesService.status[session.id] {
-            case let .generating(since):
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 12) {
-                        ProgressView()
-                        Text("Generating notes… this can take a minute.")
+            // Inline rather than a toolbar item: conditional toolbar buttons
+            // proved unreliable/undiscoverable on iOS.
+            Button {
+                copyNotes(session)
+            } label: {
+                Label("Copy Notes", systemImage: "doc.on.doc")
+            }
+            .buttonStyle(.borderless)
+        }
+
+        switch notesService.status[session.id] {
+        case let .generating(since):
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 12) {
+                    ProgressView()
+                    Text("Generating notes… this can take a minute.")
+                        .foregroundStyle(.secondary)
+                }
+                // Escape hatch: if one attempt runs past the stuck
+                // threshold, surface a manual retry so the user is
+                // never stranded waiting on a wedged request.
+                TimelineView(.periodic(from: since.addingTimeInterval(Self.stuckInterval), by: 60)) { context in
+                    if context.date.timeIntervalSince(since) >= Self.stuckInterval {
+                        Text("This is taking longer than expected.")
+                            .font(.caption)
                             .foregroundStyle(.secondary)
                     }
-                    // Escape hatch: if one attempt runs past the stuck
-                    // threshold, surface a manual retry so the user is
-                    // never stranded waiting on a wedged request.
-                    TimelineView(.periodic(from: since.addingTimeInterval(Self.stuckInterval), by: 60)) { context in
-                        if context.date.timeIntervalSince(since) >= Self.stuckInterval {
-                            VStack(alignment: .leading, spacing: 8) {
-                                Text("This is taking longer than expected.")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                Button("Retry") {
-                                    notesService.retryNotes(for: session, in: store)
-                                }
-                            }
-                        }
+                }
+                HStack(spacing: 24) {
+                    Button("Restart") {
+                        notesService.retryNotes(for: session, in: store)
+                    }
+                    Button("Cancel", role: .cancel) {
+                        notesService.cancelNotes(for: session, in: store)
                     }
                 }
-            case .waitingForConnection:
-                VStack(alignment: .leading, spacing: 8) {
-                    Label("Waiting for connection to the summarizer…", systemImage: "wifi.slash")
-                        .foregroundStyle(.secondary)
+                // Borderless keeps the two buttons independently tappable
+                // inside a single List row (otherwise the row is one target).
+                .buttonStyle(.borderless)
+            }
+        case .waitingForConnection:
+            VStack(alignment: .leading, spacing: 8) {
+                Label("Waiting for connection to the summarizer…", systemImage: "wifi.slash")
+                    .foregroundStyle(.secondary)
+                HStack(spacing: 24) {
                     Button("Retry Now") {
                         notesService.retryNotes(for: session, in: store)
                     }
+                    Button("Stop Trying", role: .cancel) {
+                        notesService.cancelNotes(for: session, in: store)
+                    }
                 }
-            case let .failed(message):
-                VStack(alignment: .leading, spacing: 8) {
-                    Label(message, systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.red)
+                .buttonStyle(.borderless)
+            }
+        case let .failed(message):
+            VStack(alignment: .leading, spacing: 8) {
+                Label(message, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.red)
+                HStack(spacing: 24) {
                     Button("Retry") {
                         notesService.retryNotes(for: session, in: store)
                     }
+                    Button("Dismiss", role: .cancel) {
+                        notesService.cancelNotes(for: session, in: store)
+                    }
                 }
-            case nil:
-                Button {
-                    notesService.requestNotes(for: session, in: store)
-                } label: {
+                .buttonStyle(.borderless)
+            }
+        case nil:
+            Button {
+                notesService.requestNotes(for: session, in: store)
+            } label: {
+                if session.notes == nil {
                     Label("Generate Notes", systemImage: "sparkles")
+                } else {
+                    Label("Regenerate Notes", systemImage: "arrow.clockwise")
                 }
             }
         }

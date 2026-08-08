@@ -20,16 +20,25 @@ public enum SessionExporter {
             lines.append(notesBody)
         }
 
-        if let transcript = session.transcript, !transcript.isEmpty {
+        if let transcriptBody = transcriptMarkdown(for: session) {
             lines.append("")
             lines.append("## Transcript")
-            for turn in Diarizer.turns(from: transcript) {
-                lines.append("")
-                lines.append("**\(turn.speaker)** [\(timestamp(turn.start))]: \(turn.text)")
-            }
+            lines.append(transcriptBody)
         }
 
         lines.append("")
+        return lines.joined(separator: "\n")
+    }
+
+    /// Just the speaker-labeled transcript — used by "Copy Transcript".
+    /// nil when the session has no (non-empty) transcript.
+    public static func transcriptMarkdown(for session: RecordingSession) -> String? {
+        guard let transcript = session.transcript, !transcript.isEmpty else { return nil }
+        var lines: [String] = []
+        for turn in Diarizer.turns(from: transcript) {
+            lines.append("")
+            lines.append("**\(turn.speaker)** [\(timestamp(turn.start))]: \(turn.text)")
+        }
         return lines.joined(separator: "\n")
     }
 

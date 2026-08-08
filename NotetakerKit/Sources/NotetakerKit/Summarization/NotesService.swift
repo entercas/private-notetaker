@@ -48,10 +48,25 @@ public final class NotesService: ObservableObject {
         start(sessionID: session.id, in: store)
     }
 
+    /// Stops the in-flight request or backoff loop and clears the persisted
+    /// "notes requested" flag, so neither the running loop nor a later
+    /// relaunch (via resumePending) picks the request back up.
+    public func cancelNotes(for session: RecordingSession, in store: SessionStore) {
+        tasks[session.id]?.cancel()
+        tasks[session.id] = nil
+        status[session.id] = nil
+        if var updated = store.sessions.first(where: { $0.id == session.id }) {
+            updated.notesPending = nil
+            store.update(updated)
+        }
+    }
+
     /// Re-arms the queue for sessions whose persisted "notes requested" flag
-    /// was never fulfilled (app quit or VM unreachable last time).
+    /// was never fulfilled (app quit or VM unreachable last time). Sessions
+    /// that already have notes can carry the flag too — an interrupted
+    /// regeneration — and resume the same way.
     public func resumePending(in store: SessionStore) {
-        for session in store.sessions where session.notesPending == true && session.notes == nil {
+        for session in store.sessions where session.notesPending == true {
             guard tasks[session.id] == nil else { continue }
             start(sessionID: session.id, in: store)
         }
