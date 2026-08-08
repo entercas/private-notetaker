@@ -4,12 +4,14 @@ Hardening-pass audit of every network touchpoint in the codebase, checked agains
 non-negotiable constraints in `CLAUDE.md` (audio never leaves the device; only transcript text
 crosses the network, and only to the user's own VM).
 
-Audited: 2026-07-12, at WhisperKit 1.0.0 (`NotetakerKit/Package.resolved`).
+Audited: 2026-07-12, at WhisperKit 1.0.0; re-audited 2026-08-08 when adding FluidAudio 0.15.5
+(`NotetakerKit/Package.resolved`).
 Method: grep of all Swift sources (app + resolved package checkouts) for `URLSession`,
 `URLRequest`, `NWConnection`, socket APIs, data/download/upload tasks, and hardcoded URLs;
-plus a scan of WhisperKit internals for telemetry/analytics frameworks (none found).
+plus a scan of WhisperKit and FluidAudio internals for telemetry/analytics frameworks (none
+found).
 
-**Verdict: exactly two app-side network touchpoints exist, both permitted. No third-party
+**Verdict: exactly three app-side network touchpoints exist, all permitted. No third-party
 telemetry, analytics, or unexpected endpoints were found.**
 
 ## 1. WhisperKit model download (one-time, permitted)
@@ -46,11 +48,35 @@ telemetry, analytics, or unexpected endpoints were found.**
   (see project.yml; migrating to MagicDNS + Tailscale HTTPS certs is a remaining hardening
   item).
 
+## 3. FluidAudio diarization model download (one-time, permitted)
+
+- **Code path**: `TranscriptionService` → `SpeakerDetector.labelSpeakers(in:audioURL:)` →
+  `OfflineDiarizerManager.prepareModels()` → FluidAudio's `ModelHub` / `HFClient`
+  (endpoint `https://huggingface.co`, repo `FluidInference/speaker-diarization-coreml`).
+- **What it sends**: HTTPS GETs for the five diarization model files (~180 MB total). No
+  audio, no transcripts, no identifiers beyond what any HTTPS fetch carries.
+- **What it receives**: CoreML models, cached under
+  `Application Support/FluidAudio/Models/`; diarization then runs entirely on-device
+  (Neural Engine).
+- **When**: first speaker detection only. Unlike WhisperKit, FluidAudio makes **no** hub
+  metadata calls once models are cached. As a backstop, `SpeakerDetector` flips
+  `ModelHub.offlineMode = true` whenever the cache is complete, which makes any unexpected
+  network attempt throw (`DownloadError.networkDisabled`) rather than connect.
+- **Why permitted**: same category as touchpoint 1 — one-time model download; inference is
+  local. The audio file is read from disk and never transmitted; only the derived
+  "Speaker N" labels are stored (in the encrypted session store).
+- **Note**: FluidAudio also ships ASR, TTS, VAD, and streaming-diarizer modules with their
+  own HF download paths (including a `bert-base-chinese` reference in TTS). This app only
+  invokes `OfflineDiarizerManager`; the rest is compiled but dead code. The only live remote
+  endpoint in the whole package is `huggingface.co`; no telemetry or analytics.
+
 ## Confirmed non-touchpoints
 
 - **AudioRecorder / SessionStore / TranscriptionService (inference) / Diarizer /
-  SessionExporter / AppLock**: no network APIs at all. Audio is captured and read only from
-  local files; diarization is a pure timing heuristic; export builds a local string.
+  SessionExporter / AppLock / TitleSuggester**: no network APIs at all. Audio is captured and
+  read only from local files; gap-based turn splitting and title suggestion are pure text/
+  timing heuristics; export builds a local string. Voice-based diarization inference
+  (touchpoint 3's models) also runs fully on-device.
 - **swift-argument-parser** (WhisperKit transitive dependency): CLI parsing only, no network.
 - **No CloudKit yet**: sync (build-plan phase 9) is not implemented; nothing registers cloud
   containers.
@@ -67,5 +93,5 @@ telemetry, analytics, or unexpected endpoints were found.**
 
 ## Re-audit triggers
 
-Re-run this audit when: bumping WhisperKit (new versions could add telemetry), adding CloudKit
-sync (phase 9), or adding any new dependency.
+Re-run this audit when: bumping WhisperKit or FluidAudio (new versions could add telemetry),
+adding CloudKit sync (phase 9), or adding any new dependency.

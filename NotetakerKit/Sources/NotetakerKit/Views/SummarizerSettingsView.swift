@@ -9,6 +9,8 @@ struct SummarizerSettingsView: View {
     private var appLockEnabled = false
     @AppStorage(TranscriptionModel.defaultsKey)
     private var selectedModelRawValue = TranscriptionModel.platformDefault.rawValue
+    @AppStorage(SpeakerDetector.enabledDefaultsKey)
+    private var speakerDetectionEnabled = true
 
     var body: some View {
         NavigationStack {
@@ -29,6 +31,14 @@ struct SummarizerSettingsView: View {
                     Text("Transcription Model")
                 } footer: {
                     Text("Models are downloaded once from Hugging Face and cached on-device — the only third-party network access in the app. Larger models are more accurate but slower and use more power.")
+                }
+
+                Section {
+                    Toggle("Auto-detect speakers", isOn: $speakerDetectionEnabled)
+                } header: {
+                    Text("Speaker Detection")
+                } footer: {
+                    Text("Identifies who spoke when — entirely on-device, using a one-time ~180 MB model download from Hugging Face. You can always correct speakers manually in the transcript.")
                 }
 
                 Section {

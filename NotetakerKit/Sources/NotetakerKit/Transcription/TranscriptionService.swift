@@ -29,7 +29,11 @@ public final class TranscriptionService: ObservableObject {
     @Published public private(set) var status: [UUID: SessionStatus] = [:]
     /// Low-battery heads-up shown while heavy transcriptions are queued.
     @Published public private(set) var batteryAdvice: String?
+    /// What speaker detection is doing right now (model download / analysis),
+    /// shown in place of the generic transcribing status.
+    @Published public private(set) var speakerActivity: String?
 
+    private let speakerDetector = SpeakerDetector()
     private var whisperKit: WhisperKit?
     private var loadedModel: TranscriptionModel?
     private var loadTask: Task<WhisperKit, Error>?
@@ -61,7 +65,7 @@ public final class TranscriptionService: ObservableObject {
                 let options = DecodingOptions(skipSpecialTokens: true)
                 let results = try await kit.transcribe(audioPath: audioURL.path, decodeOptions: options)
 
-                let segments = results
+                var segments = results
                     .flatMap(\.segments)
                     .map { segment in
                         TranscriptSegment(
@@ -72,6 +76,13 @@ public final class TranscriptionService: ObservableObject {
                     }
                     .filter { !$0.text.isEmpty }
                     .sorted { $0.start < $1.start }
+
+                if SpeakerDetector.isEnabled, !segments.isEmpty {
+                    // Best effort: a diarization failure (offline with no
+                    // models, bad audio) never fails the transcription —
+                    // the gap-based manual flow remains the fallback.
+                    segments = await detectedSpeakers(in: segments, audioURL: audioURL) ?? segments
+                }
 
                 var updated = session
                 updated.transcript = segments
@@ -89,6 +100,46 @@ public final class TranscriptionService: ObservableObject {
             if !status.values.contains(.transcribing) {
                 batteryAdvice = nil
             }
+        }
+    }
+
+    /// Re-runs voice-based speaker detection on an existing transcript (e.g.
+    /// recordings transcribed before Phase B, or after correcting a bad run).
+    /// Overwrites current speaker labels on success.
+    public func detectSpeakers(for session: RecordingSession, in store: SessionStore) {
+        guard let transcript = session.transcript, !transcript.isEmpty else { return }
+        guard status[session.id] != .transcribing else { return }
+        status[session.id] = .transcribing
+
+        Task {
+            do {
+                let audioURL = try store.audioFileURL(for: session)
+                if let labeled = await detectedSpeakers(in: transcript, audioURL: audioURL) {
+                    // Re-fetch in case the session changed during analysis.
+                    if var updated = store.sessions.first(where: { $0.id == session.id }) {
+                        updated.transcript = labeled
+                        store.update(updated)
+                    }
+                    status[session.id] = nil
+                } else {
+                    status[session.id] = .failed("Speaker detection failed. Check your connection if the models haven't been downloaded yet.")
+                }
+            } catch {
+                status[session.id] = .failed(error.localizedDescription)
+            }
+        }
+    }
+
+    /// Runs the detector with user-facing activity states; nil on failure.
+    private func detectedSpeakers(in segments: [TranscriptSegment], audioURL: URL) async -> [TranscriptSegment]? {
+        speakerActivity = SpeakerDetector.modelsDownloaded
+            ? "Identifying speakers…"
+            : "Downloading speaker detection models (one-time)…"
+        defer { speakerActivity = nil }
+        do {
+            return try await speakerDetector.labelSpeakers(in: segments, audioURL: audioURL)
+        } catch {
+            return nil
         }
     }
 
