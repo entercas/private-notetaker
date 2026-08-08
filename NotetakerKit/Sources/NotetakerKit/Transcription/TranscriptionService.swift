@@ -75,6 +75,12 @@ public final class TranscriptionService: ObservableObject {
 
                 var updated = session
                 updated.transcript = segments
+                // Name the recording from its content immediately — don't
+                // wait for the summarizer. Its title takes over later.
+                if TitleSuggester.isEligible(updated),
+                   let title = TitleSuggester.suggestedTitle(from: segments) {
+                    updated.title = title
+                }
                 store.update(updated)
                 status[session.id] = nil
             } catch {

@@ -84,6 +84,25 @@ public final class SessionStore: ObservableObject {
         try? save()
     }
 
+    /// One-time catch-up: gives content-derived titles to sessions that were
+    /// transcribed before on-device titling existed and still carry the
+    /// default date name.
+    public func applySuggestedTitles() {
+        var changed = false
+        for (index, session) in sessions.enumerated() {
+            guard
+                TitleSuggester.isEligible(session),
+                let transcript = session.transcript, !transcript.isEmpty,
+                let title = TitleSuggester.suggestedTitle(from: transcript)
+            else { continue }
+            sessions[index].title = title
+            changed = true
+        }
+        if changed {
+            try? save()
+        }
+    }
+
     /// Renames the session and marks it user-renamed so auto-titling from
     /// generated notes never overwrites it.
     public func rename(_ session: RecordingSession, to title: String) {

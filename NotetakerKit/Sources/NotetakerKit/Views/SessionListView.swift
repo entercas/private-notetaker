@@ -91,6 +91,7 @@ public struct SessionListView: View {
                 SummarizerSettingsView(transcription: transcription)
             }
             .task {
+                store.applySuggestedTitles()
                 notesService.resumePending(in: store)
             }
             .onChange(of: scenePhase) { _, newPhase in

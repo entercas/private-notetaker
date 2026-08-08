@@ -176,7 +176,7 @@ public struct RecordingView: View {
     }
 
     private static func defaultTitle(for date: Date) -> String {
-        "Recording \(date.formatted(date: .abbreviated, time: .shortened))"
+        "\(TitleSuggester.defaultTitlePrefix)\(date.formatted(date: .abbreviated, time: .shortened))"
     }
 }
 
