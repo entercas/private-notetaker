@@ -103,6 +103,40 @@ public final class SessionStore: ObservableObject {
         }
     }
 
+    /// Distinct project names in use (excluding archived-only remnants is
+    /// deliberate — a project stays listed while any recording claims it).
+    public var projects: [String] {
+        var seen: [String] = []
+        for session in sessions {
+            if let project = session.project, !seen.contains(project) {
+                seen.append(project)
+            }
+        }
+        return seen.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+    }
+
+    /// nil (or a blank name) removes the recording from its project.
+    public func setProject(_ session: RecordingSession, to project: String?) {
+        var updated = session
+        let name = project?.trimmingCharacters(in: .whitespacesAndNewlines)
+        updated.project = (name?.isEmpty == false) ? name : nil
+        update(updated)
+    }
+
+    public func setPinned(_ session: RecordingSession, _ pinned: Bool) {
+        var updated = session
+        updated.pinned = pinned ? true : nil
+        update(updated)
+    }
+
+    public func setArchived(_ session: RecordingSession, _ archived: Bool) {
+        var updated = session
+        updated.archived = archived ? true : nil
+        // Archived recordings shouldn't hold a pinned slot.
+        if archived { updated.pinned = nil }
+        update(updated)
+    }
+
     /// Renames the session and marks it user-renamed so auto-titling from
     /// generated notes never overwrites it.
     public func rename(_ session: RecordingSession, to title: String) {

@@ -1,12 +1,21 @@
 import SwiftUI
 
 public struct SessionListView: View {
+    private enum ListFilter: Hashable {
+        case all
+        case project(String)
+        case archived
+    }
+
     @StateObject private var store = SessionStore()
     @StateObject private var transcription = TranscriptionService()
     @StateObject private var notesService = NotesService()
     @Environment(\.scenePhase) private var scenePhase
     @State private var showingSettings = false
     @State private var showingRecorder = false
+    @State private var filter: ListFilter = .all
+    @State private var projectPromptSession: RecordingSession?
+    @State private var projectPromptName = ""
 
     public init() {}
 
@@ -38,15 +47,7 @@ public struct SessionListView: View {
                                     .foregroundStyle(.orange)
                             }
                         }
-                        ForEach(store.sessions) { session in
-                            NavigationLink(value: session.id) {
-                                SessionRowView(
-                                    session: session,
-                                    status: transcription.status[session.id]
-                                )
-                            }
-                        }
-                        .onDelete(perform: delete)
+                        sessionSections
                     }
                 }
             }
@@ -79,6 +80,11 @@ public struct SessionListView: View {
                 RecordingView(store: store, transcription: transcription, autoStart: true)
             }
             .toolbar {
+                if !store.projects.isEmpty || !archivedSessions.isEmpty {
+                    ToolbarItem {
+                        filterMenu
+                    }
+                }
                 ToolbarItem {
                     Button {
                         showingSettings = true
@@ -89,6 +95,16 @@ public struct SessionListView: View {
             }
             .sheet(isPresented: $showingSettings) {
                 SummarizerSettingsView(transcription: transcription)
+            }
+            .alert("New Project", isPresented: projectPromptPresented) {
+                TextField("Project name", text: $projectPromptName)
+                Button("OK") {
+                    if let session = projectPromptSession {
+                        store.setProject(session, to: projectPromptName)
+                    }
+                    projectPromptSession = nil
+                }
+                Button("Cancel", role: .cancel) {}
             }
             .task {
                 store.applySuggestedTitles()
@@ -102,10 +118,187 @@ public struct SessionListView: View {
         }
     }
 
-    private func delete(at offsets: IndexSet) {
-        for index in offsets {
-            store.delete(store.sessions[index])
+    // MARK: - Grouping
+
+    private var activeSessions: [RecordingSession] {
+        store.sessions.filter { $0.archived != true }
+    }
+
+    private var pinnedSessions: [RecordingSession] {
+        activeSessions.filter { $0.pinned == true }
+    }
+
+    private var archivedSessions: [RecordingSession] {
+        store.sessions.filter { $0.archived == true }
+    }
+
+    private var ungroupedSessions: [RecordingSession] {
+        activeSessions.filter { $0.pinned != true && $0.project == nil }
+    }
+
+    private func sessions(inProject name: String) -> [RecordingSession] {
+        activeSessions.filter { $0.pinned != true && $0.project == name }
+    }
+
+    @ViewBuilder
+    private var sessionSections: some View {
+        switch filter {
+        case .all:
+            if !pinnedSessions.isEmpty {
+                Section("Pinned") {
+                    ForEach(pinnedSessions) { row(for: $0) }
+                }
+            }
+            ForEach(store.projects, id: \.self) { name in
+                let group = sessions(inProject: name)
+                if !group.isEmpty {
+                    Section(name) {
+                        ForEach(group) { row(for: $0) }
+                    }
+                }
+            }
+            if !ungroupedSessions.isEmpty {
+                Section(pinnedSessions.isEmpty && store.projects.isEmpty ? "" : "Recent") {
+                    ForEach(ungroupedSessions) { row(for: $0) }
+                }
+            }
+            if !archivedSessions.isEmpty {
+                Section {
+                    DisclosureGroup {
+                        ForEach(archivedSessions) { row(for: $0) }
+                    } label: {
+                        Label("Archived (\(archivedSessions.count))", systemImage: "archivebox")
+                    }
+                }
+            }
+        case let .project(name):
+            Section(name) {
+                ForEach(activeSessions.filter { $0.project == name }) { row(for: $0) }
+            }
+        case .archived:
+            Section("Archived") {
+                ForEach(archivedSessions) { row(for: $0) }
+            }
         }
+    }
+
+    // MARK: - Rows
+
+    private func row(for session: RecordingSession) -> some View {
+        NavigationLink(value: session.id) {
+            SessionRowView(
+                session: session,
+                status: transcription.status[session.id]
+            )
+        }
+        .contextMenu {
+            contextMenuContent(for: session)
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            Button(role: .destructive) {
+                store.delete(session)
+            } label: {
+                Label("Delete", systemImage: "trash")
+            }
+        }
+        .swipeActions(edge: .leading, allowsFullSwipe: false) {
+            Button {
+                store.setPinned(session, session.pinned != true)
+            } label: {
+                Label(session.pinned == true ? "Unpin" : "Pin",
+                      systemImage: session.pinned == true ? "pin.slash" : "pin")
+            }
+            .tint(.orange)
+        }
+    }
+
+    /// Pin / project / archive / delete — the whole organizational surface,
+    /// reachable by right-click (macOS) or long-press (iOS).
+    @ViewBuilder
+    private func contextMenuContent(for session: RecordingSession) -> some View {
+        Button {
+            store.setPinned(session, session.pinned != true)
+        } label: {
+            Label(session.pinned == true ? "Unpin" : "Pin",
+                  systemImage: session.pinned == true ? "pin.slash" : "pin")
+        }
+        Menu {
+            ForEach(store.projects, id: \.self) { name in
+                Button {
+                    store.setProject(session, to: name)
+                } label: {
+                    if name == session.project {
+                        Label(name, systemImage: "checkmark")
+                    } else {
+                        Text(name)
+                    }
+                }
+            }
+            if !store.projects.isEmpty {
+                Divider()
+            }
+            Button("New Project…") {
+                projectPromptName = ""
+                projectPromptSession = session
+            }
+            if session.project != nil {
+                Button("Remove from Project") {
+                    store.setProject(session, to: nil)
+                }
+            }
+        } label: {
+            Label("Move to Project", systemImage: "folder")
+        }
+        Button {
+            store.setArchived(session, session.archived != true)
+        } label: {
+            Label(session.archived == true ? "Unarchive" : "Archive", systemImage: "archivebox")
+        }
+        Divider()
+        Button(role: .destructive) {
+            store.delete(session)
+        } label: {
+            Label("Delete Recording", systemImage: "trash")
+        }
+    }
+
+    private var filterMenu: some View {
+        Menu {
+            filterButton("All Recordings", filter: .all)
+            if !store.projects.isEmpty {
+                Divider()
+                ForEach(store.projects, id: \.self) { name in
+                    filterButton(name, filter: .project(name))
+                }
+            }
+            if !archivedSessions.isEmpty {
+                Divider()
+                filterButton("Archived", filter: .archived)
+            }
+        } label: {
+            Label("Filter", systemImage: filter == .all
+                ? "line.3.horizontal.decrease.circle"
+                : "line.3.horizontal.decrease.circle.fill")
+        }
+    }
+
+    private func filterButton(_ title: String, filter target: ListFilter) -> some View {
+        Button {
+            filter = target
+        } label: {
+            if filter == target {
+                Label(title, systemImage: "checkmark")
+            } else {
+                Text(title)
+            }
+        }
+    }
+
+    private var projectPromptPresented: Binding<Bool> {
+        Binding(
+            get: { projectPromptSession != nil },
+            set: { if !$0 { projectPromptSession = nil } }
+        )
     }
 }
 
@@ -115,8 +308,15 @@ struct SessionRowView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(session.title)
-                .font(.headline)
+            HStack(spacing: 6) {
+                Text(session.title)
+                    .font(.headline)
+                if session.pinned == true {
+                    Image(systemName: "pin.fill")
+                        .font(.caption2)
+                        .foregroundStyle(.orange)
+                }
+            }
             HStack {
                 Text(session.createdAt.formatted(date: .abbreviated, time: .shortened))
                 Spacer()

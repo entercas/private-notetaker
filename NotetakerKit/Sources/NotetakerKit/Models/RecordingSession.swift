@@ -18,6 +18,13 @@ public struct RecordingSession: Identifiable, Codable, Equatable, Hashable {
     /// true = the user renamed this session manually; auto-titling from
     /// generated notes must never overwrite it.
     public var userRenamed: Bool?
+    /// Optional single project this recording belongs to (list grouping).
+    public var project: String?
+    /// true = shown in the Pinned section at the top of the list.
+    public var pinned: Bool?
+    /// true = tucked away in the Archived bucket; `project` is retained so
+    /// unarchiving restores the recording to its group.
+    public var archived: Bool?
 
     public init(
         id: UUID = UUID(),
@@ -28,7 +35,10 @@ public struct RecordingSession: Identifiable, Codable, Equatable, Hashable {
         transcript: [TranscriptSegment]? = nil,
         notes: MeetingNotes? = nil,
         notesPending: Bool? = nil,
-        userRenamed: Bool? = nil
+        userRenamed: Bool? = nil,
+        project: String? = nil,
+        pinned: Bool? = nil,
+        archived: Bool? = nil
     ) {
         self.id = id
         self.title = title
@@ -39,5 +49,8 @@ public struct RecordingSession: Identifiable, Codable, Equatable, Hashable {
         self.notes = notes
         self.notesPending = notesPending
         self.userRenamed = userRenamed
+        self.project = project
+        self.pinned = pinned
+        self.archived = archived
     }
 }

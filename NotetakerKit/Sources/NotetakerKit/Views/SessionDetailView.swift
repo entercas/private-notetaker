@@ -13,6 +13,8 @@ public struct SessionDetailView: View {
 
     @State private var showingRenamePrompt = false
     @State private var promptInput = ""
+    @State private var showingProjectPrompt = false
+    @State private var projectPromptName = ""
 
     /// Matches the SummarizerClient request timeout: a single attempt older
     /// than this should have timed out already, so something is wedged.
@@ -53,6 +55,47 @@ public struct SessionDetailView: View {
                 LabeledContent("Duration", value: Duration.seconds(session.duration).formatted(.time(pattern: .minuteSecond)))
             }
 
+            Section("Organize") {
+                Menu {
+                    ForEach(store.projects, id: \.self) { name in
+                        Button {
+                            store.setProject(session, to: name)
+                        } label: {
+                            if name == session.project {
+                                Label(name, systemImage: "checkmark")
+                            } else {
+                                Text(name)
+                            }
+                        }
+                    }
+                    if !store.projects.isEmpty {
+                        Divider()
+                    }
+                    Button("New Project…") {
+                        projectPromptName = ""
+                        showingProjectPrompt = true
+                    }
+                    if session.project != nil {
+                        Button("Remove from Project") {
+                            store.setProject(session, to: nil)
+                        }
+                    }
+                } label: {
+                    LabeledContent("Project", value: session.project ?? "None")
+                }
+                Button {
+                    store.setPinned(session, session.pinned != true)
+                } label: {
+                    Label(session.pinned == true ? "Unpin" : "Pin",
+                          systemImage: session.pinned == true ? "pin.slash" : "pin")
+                }
+                Button {
+                    store.setArchived(session, session.archived != true)
+                } label: {
+                    Label(session.archived == true ? "Unarchive" : "Archive", systemImage: "archivebox")
+                }
+            }
+
             if session.notes != nil || notesService.status[session.id] != nil
                 || session.transcript?.isEmpty == false {
                 Section("Notes") {
@@ -70,6 +113,11 @@ public struct SessionDetailView: View {
         .alert("Rename Recording", isPresented: $showingRenamePrompt) {
             TextField("Title", text: $promptInput)
             Button("OK") { store.rename(session, to: promptInput) }
+            Button("Cancel", role: .cancel) {}
+        }
+        .alert("New Project", isPresented: $showingProjectPrompt) {
+            TextField("Project name", text: $projectPromptName)
+            Button("OK") { store.setProject(session, to: projectPromptName) }
             Button("Cancel", role: .cancel) {}
         }
         .toolbar {
@@ -221,6 +269,13 @@ public struct SessionDetailView: View {
                     } label: {
                         Label("View Transcript", systemImage: "text.quote")
                     }
+                    if SpeakerDetector.isEnabled {
+                        Button {
+                            transcription.detectSpeakers(for: session, in: store)
+                        } label: {
+                            Label("Detect Speakers", systemImage: "person.2.wave.2")
+                        }
+                    }
                 }
             } else {
                 Button("Transcribe") {
@@ -241,6 +296,9 @@ public struct SessionDetailView: View {
     }
 
     private var modelStatusText: String {
+        if let speakerActivity = transcription.speakerActivity {
+            return speakerActivity
+        }
         switch transcription.modelState {
         case let .downloading(fraction):
             return "Downloading transcription model… \(Int(fraction * 100))%"
