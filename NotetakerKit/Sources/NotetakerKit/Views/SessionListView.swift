@@ -135,10 +135,13 @@ struct SessionRowView: View {
                     .font(.caption)
                     .foregroundStyle(.red)
             case nil:
-                if session.notes != nil {
-                    Label("Notes ready", systemImage: "sparkles")
+                if let notes = session.notes {
+                    // One-line summary so recordings are scannable (and
+                    // searchable, once in-app search lands) from the list.
+                    Text(notes.summary)
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 } else if session.transcript != nil {
                     Label("Transcribed", systemImage: "text.quote")
                         .font(.caption)

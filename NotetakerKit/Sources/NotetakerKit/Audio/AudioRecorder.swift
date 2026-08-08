@@ -25,6 +25,7 @@ public final class AudioRecorder: ObservableObject {
     }
 
     @Published public private(set) var isRecording = false
+    @Published public private(set) var isPaused = false
     @Published public private(set) var elapsed: TimeInterval = 0
     /// Normalized input level in 0...1, for the level meter.
     @Published public private(set) var level: Float = 0
@@ -44,6 +45,9 @@ public final class AudioRecorder: ObservableObject {
     private var file: AVAudioFile?
     private var timer: Timer?
     private var startDate: Date?
+    /// Elapsed recording time banked across pauses; `elapsed` is this plus
+    /// the time since the current segment's `startDate`.
+    private var accumulated: TimeInterval = 0
     private var routeChangeObserver: (any NSObjectProtocol)?
 
     public init() {}
@@ -107,13 +111,15 @@ public final class AudioRecorder: ObservableObject {
         // failed start can never leave the UI showing a stuck recording state.
         currentFileURL = fileURL
         startDate = .now
+        accumulated = 0
         elapsed = 0
         isRecording = true
+        isPaused = false
 
         timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self, let start = self.startDate else { return }
-                self.elapsed = Date.now.timeIntervalSince(start)
+                self.elapsed = self.accumulated + Date.now.timeIntervalSince(start)
             }
         }
 
@@ -130,13 +136,36 @@ public final class AudioRecorder: ObservableObject {
         #endif
     }
 
+    /// Pauses capture without finalizing the file: the engine stops rendering
+    /// (no audio is written) but the tap and file stay in place so resume()
+    /// continues the same recording.
+    public func pause() {
+        guard isRecording, !isPaused else { return }
+        if let start = startDate {
+            accumulated += Date.now.timeIntervalSince(start)
+        }
+        startDate = nil
+        engine.pause()
+        isPaused = true
+        level = 0
+    }
+
+    public func resume() throws {
+        guard isRecording, isPaused else { return }
+        try engine.start()
+        startDate = .now
+        isPaused = false
+    }
+
     /// Stops recording and returns the final duration. Safe to call in any
     /// state, including after a start() that failed midway — every teardown
     /// step below is a no-op when nothing is installed or running.
     @discardableResult
     public func stop() -> TimeInterval {
         if let start = startDate {
-            elapsed = Date.now.timeIntervalSince(start)
+            elapsed = accumulated + Date.now.timeIntervalSince(start)
+        } else if isPaused {
+            elapsed = accumulated
         }
 
         teardownEngine()
@@ -149,7 +178,9 @@ public final class AudioRecorder: ObservableObject {
         timer?.invalidate()
         timer = nil
         startDate = nil
+        accumulated = 0
         isRecording = false
+        isPaused = false
         level = 0
         inputDeviceName = nil
 
@@ -258,7 +289,11 @@ public final class AudioRecorder: ObservableObject {
 
         try installTap(on: input, format: format, writingTo: file)
         engine.prepare()
-        try engine.start()
+        // While paused, leave the engine stopped — resume() starts it.
+        // Starting here would silently un-pause capture on a route change.
+        if !isPaused {
+            try engine.start()
+        }
     }
     #endif
 

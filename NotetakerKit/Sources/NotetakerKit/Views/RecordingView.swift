@@ -5,6 +5,7 @@ public struct RecordingView: View {
     @ObservedObject private var transcription: TranscriptionService
     @StateObject private var recorder = AudioRecorder()
     @State private var errorMessage: String?
+    @Environment(\.dismiss) private var dismiss
     private let autoStart: Bool
 
     public init(store: SessionStore, transcription: TranscriptionService, autoStart: Bool = false) {
@@ -24,33 +25,50 @@ public struct RecordingView: View {
             LevelMeterView(level: recorder.level)
                 .frame(height: 24)
                 .padding(.horizontal, 48)
-                .opacity(recorder.isRecording ? 1 : 0.25)
+                .opacity(recorder.isRecording && !recorder.isPaused ? 1 : 0.25)
 
             Spacer()
 
-            Button(action: toggleRecording) {
-                ZStack {
-                    Circle()
-                        .fill(recorder.isRecording ? Color.red.opacity(0.15) : Color.red)
-                        .frame(width: 96, height: 96)
-                    if recorder.isRecording {
-                        RoundedRectangle(cornerRadius: 6)
-                            .fill(Color.red)
-                            .frame(width: 36, height: 36)
-                    } else {
-                        Image(systemName: "mic.fill")
-                            .font(.system(size: 36))
-                            .foregroundStyle(.white)
+            HStack(spacing: 40) {
+                if recorder.isRecording {
+                    Button(action: togglePause) {
+                        ZStack {
+                            Circle()
+                                .fill(Color.secondary.opacity(0.15))
+                                .frame(width: 72, height: 72)
+                            Image(systemName: recorder.isPaused ? "play.fill" : "pause.fill")
+                                .font(.system(size: 28))
+                                .foregroundStyle(.primary)
+                        }
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(recorder.isPaused ? "Resume recording" : "Pause recording")
                 }
-                .overlay(
-                    Circle().strokeBorder(Color.red.opacity(0.4), lineWidth: 3)
-                )
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(recorder.isRecording ? "Stop recording" : "Start recording")
 
-            Text(recorder.isRecording ? "Recording… tap to stop" : "Tap to record")
+                Button(action: toggleRecording) {
+                    ZStack {
+                        Circle()
+                            .fill(recorder.isRecording ? Color.red.opacity(0.15) : Color.red)
+                            .frame(width: 96, height: 96)
+                        if recorder.isRecording {
+                            RoundedRectangle(cornerRadius: 6)
+                                .fill(Color.red)
+                                .frame(width: 36, height: 36)
+                        } else {
+                            Image(systemName: "mic.fill")
+                                .font(.system(size: 36))
+                                .foregroundStyle(.white)
+                        }
+                    }
+                    .overlay(
+                        Circle().strokeBorder(Color.red.opacity(0.4), lineWidth: 3)
+                    )
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(recorder.isRecording ? "Stop recording" : "Start recording")
+            }
+
+            Text(statusText)
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
 
@@ -98,11 +116,30 @@ public struct RecordingView: View {
         }
     }
 
+    private var statusText: String {
+        if recorder.isPaused { return "Paused — tap play to continue" }
+        if recorder.isRecording { return "Recording… tap to stop" }
+        return "Tap to record"
+    }
+
     private func toggleRecording() {
         if recorder.isRecording {
             finishRecording()
+            dismiss()
         } else {
             Task { await startRecording() }
+        }
+    }
+
+    private func togglePause() {
+        if recorder.isPaused {
+            do {
+                try recorder.resume()
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        } else {
+            recorder.pause()
         }
     }
 

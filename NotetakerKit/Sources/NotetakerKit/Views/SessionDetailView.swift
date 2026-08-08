@@ -6,18 +6,12 @@ import AppKit
 #endif
 
 public struct SessionDetailView: View {
-    private enum Prompt {
-        case newSpeaker(turnSegmentIDs: Set<UUID>)
-        case renameSpeaker(oldName: String)
-        case renameSession
-    }
-
     @ObservedObject private var store: SessionStore
     @ObservedObject private var transcription: TranscriptionService
     @ObservedObject private var notesService: NotesService
     private let sessionID: UUID
 
-    @State private var prompt: Prompt?
+    @State private var showingRenamePrompt = false
     @State private var promptInput = ""
 
     /// Matches the SummarizerClient request timeout: a single attempt older
@@ -73,9 +67,9 @@ public struct SessionDetailView: View {
         #if os(macOS)
         .listStyle(.inset)
         #endif
-        .alert(promptTitle, isPresented: promptPresented) {
-            TextField(promptPlaceholder, text: $promptInput)
-            Button("OK") { commitPrompt(session: session) }
+        .alert("Rename Recording", isPresented: $showingRenamePrompt) {
+            TextField("Title", text: $promptInput)
+            Button("OK") { store.rename(session, to: promptInput) }
             Button("Cancel", role: .cancel) {}
         }
         .toolbar {
@@ -97,7 +91,7 @@ public struct SessionDetailView: View {
             ToolbarItem {
                 Button {
                     promptInput = session.title
-                    prompt = .renameSession
+                    showingRenamePrompt = true
                 } label: {
                     Label("Rename", systemImage: "pencil")
                 }
@@ -199,9 +193,10 @@ public struct SessionDetailView: View {
                     Text("No speech detected.")
                         .foregroundStyle(.secondary)
                 } else {
-                    let speakers = Diarizer.speakers(in: transcript)
-                    ForEach(Diarizer.turns(from: transcript)) { turn in
-                        turnRow(for: turn, speakers: speakers, session: session)
+                    NavigationLink {
+                        TranscriptView(store: store, sessionID: session.id)
+                    } label: {
+                        Label("View Transcript", systemImage: "text.quote")
                     }
                 }
             } else {
@@ -210,82 +205,6 @@ public struct SessionDetailView: View {
                 }
             }
         }
-    }
-
-    private func turnRow(for turn: SpeakerTurn, speakers: [String], session: RecordingSession) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Menu {
-                    Section("Assign to") {
-                        ForEach(speakers, id: \.self) { speaker in
-                            Button {
-                                store.setSpeaker(speaker, forSegments: turn.segmentIDs, in: session)
-                            } label: {
-                                if speaker == turn.speaker {
-                                    Label(speaker, systemImage: "checkmark")
-                                } else {
-                                    Text(speaker)
-                                }
-                            }
-                        }
-                        Button("New Speaker…") {
-                            promptInput = ""
-                            prompt = .newSpeaker(turnSegmentIDs: turn.segmentIDs)
-                        }
-                    }
-                    Button("Rename \"\(turn.speaker)\"…") {
-                        promptInput = turn.speaker
-                        prompt = .renameSpeaker(oldName: turn.speaker)
-                    }
-                } label: {
-                    Label(turn.speaker, systemImage: "person.fill")
-                        .font(.subheadline.bold())
-                }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
-
-                Text(Self.timestamp(turn.start))
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-            }
-            Text(turn.text)
-                .padding(.leading, 8)
-        }
-        .padding(.vertical, 6)
-    }
-
-    private var promptTitle: String {
-        switch prompt {
-        case .renameSpeaker: return "Rename Speaker"
-        case .renameSession: return "Rename Recording"
-        default: return "New Speaker"
-        }
-    }
-
-    private var promptPlaceholder: String {
-        if case .renameSession = prompt { return "Title" }
-        return "Speaker name"
-    }
-
-    private var promptPresented: Binding<Bool> {
-        Binding(
-            get: { prompt != nil },
-            set: { if !$0 { prompt = nil } }
-        )
-    }
-
-    private func commitPrompt(session: RecordingSession) {
-        switch prompt {
-        case let .newSpeaker(turnSegmentIDs):
-            store.setSpeaker(promptInput, forSegments: turnSegmentIDs, in: session)
-        case let .renameSpeaker(oldName):
-            store.renameSpeaker(oldName, to: promptInput, in: session)
-        case .renameSession:
-            store.rename(session, to: promptInput)
-        case nil:
-            break
-        }
-        prompt = nil
     }
 
     private func copyNotes(_ session: RecordingSession) {
@@ -307,10 +226,5 @@ public struct SessionDetailView: View {
         default:
             return "Transcribing…"
         }
-    }
-
-    static func timestamp(_ interval: TimeInterval) -> String {
-        let total = Int(interval)
-        return String(format: "%02d:%02d", total / 60, total % 60)
     }
 }
