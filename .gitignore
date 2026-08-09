@@ -30,3 +30,4 @@ app/*.xcodeproj/project.xcworkspace/xcshareddata/
 .DS_Store
 PrivateNotetaker.xcodeproj/
 **/.swiftpm/
+images/
