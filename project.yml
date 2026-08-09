@@ -5,6 +5,14 @@ options:
     iOS: "17.0"
     macOS: "14.0"
 
+settingGroups:
+  distribution:
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: 1
+    # Only standard/exempt encryption (HTTPS, CryptoKit) — skips the App
+    # Store Connect export-compliance questionnaire on every upload.
+    INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
+
 packages:
   NotetakerKit:
     path: NotetakerKit
@@ -21,6 +29,7 @@ targets:
     # hostname (tailscale serve terminates TLS on the VM), so default ATS
     # policy applies unmodified.
     settings:
+      groups: [distribution]
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.rahultn.privatenotetaker
         PRODUCT_NAME: PrivateNotetaker
@@ -45,6 +54,7 @@ targets:
       - package: NotetakerKit
     # See the iOS target's ATS comment — HTTPS via MagicDNS, no exception.
     settings:
+      groups: [distribution]
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.rahultn.privatenotetaker.mac
         PRODUCT_NAME: PrivateNotetaker

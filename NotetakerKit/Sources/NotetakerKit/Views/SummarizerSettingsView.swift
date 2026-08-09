@@ -49,9 +49,9 @@ struct SummarizerSettingsView: View {
                         .keyboardType(.URL)
                         #endif
                 } header: {
-                    Text("Summarizer")
+                    Text("Summarizer (Optional)")
                 } footer: {
-                    Text("Your private summarizer VM, reached over Tailscale. Only transcript text is ever sent — audio never leaves this device.")
+                    Text("AI notes require your own self-hosted summarizer server, typically reached over a private network like Tailscale. Only transcript text is ever sent — audio never leaves this device. Setup guide: see SELF_HOSTING.md in the project repository.")
                 }
 
                 Section {

@@ -16,6 +16,13 @@ keeps every sensitive artifact under your own control:
   a private mesh network (Tailscale) — no public ingress, no third party in the loop.
 - **Summarization runs on a model you control** (Gemma via Ollama), not a third-party API.
 
+## AI notes require your own server
+
+The app is fully functional standalone (recording, on-device transcription, speaker
+detection, organization, export). The **AI notes feature is optional** and only works
+against a summarizer server you host yourself — there is no developer-operated backend
+and no third-party AI API, by design. Setup guide: [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md).
+
 ## Architecture
 
 ```

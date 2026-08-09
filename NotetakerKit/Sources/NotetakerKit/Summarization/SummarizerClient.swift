@@ -14,11 +14,14 @@ import Foundation
 // IP is gone, and with it the NSAllowsArbitraryLoads ATS exception the app
 // used to need. The hostname resolves only inside the tailnet.
 public struct SummarizerClient {
-    /// The summarizer VM's MagicDNS HTTPS address. User-editable in Settings.
-    /// Stored in UserDefaults: the URL is routing config, not sensitive
-    /// content — transcripts themselves live in the encrypted store.
-    public static let defaultBaseURL = "https://private-notetaker-summarizer.taile0c028.ts.net"
-    /// The pre-HTTPS default; stored values matching it are migrated.
+    /// No baked-in endpoint: every user supplies their own self-hosted
+    /// summarizer URL in Settings (see docs/SELF_HOSTING.md). Stored in
+    /// UserDefaults: the URL is routing config, not sensitive content —
+    /// transcripts themselves live in the encrypted store.
+    public static let defaultBaseURL = ""
+    /// Old plain-http default from before the HTTPS migration; a stored
+    /// value matching it is dead (the endpoint no longer exists), so treat
+    /// it as unconfigured.
     private static let legacyDefaultBaseURL = "http://100.72.218.7:8787"
     public static let baseURLDefaultsKey = "summarizerBaseURL"
 
@@ -29,6 +32,13 @@ public struct SummarizerClient {
             return defaultBaseURL
         }
         return stored
+    }
+
+    /// AI notes are gated on this: false until the user has entered a valid
+    /// http(s) URL for their own server.
+    public static var isConfigured: Bool {
+        guard let url = URL(string: baseURLString), let scheme = url.scheme else { return false }
+        return ["http", "https"].contains(scheme.lowercased()) && url.host() != nil
     }
 
     public enum ClientError: LocalizedError {

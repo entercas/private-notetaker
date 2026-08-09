@@ -16,6 +16,7 @@ public struct SessionListView: View {
     @State private var filter: ListFilter = .all
     @State private var projectPromptSession: RecordingSession?
     @State private var projectPromptName = ""
+    @State private var showingWelcome = false
 
     public init() {}
 
@@ -106,7 +107,13 @@ public struct SessionListView: View {
                 }
                 Button("Cancel", role: .cancel) {}
             }
+            .sheet(isPresented: $showingWelcome) {
+                WelcomeView()
+            }
             .task {
+                if !UserDefaults.standard.bool(forKey: WelcomeView.seenDefaultsKey) {
+                    showingWelcome = true
+                }
                 store.applySuggestedTitles()
                 notesService.resumePending(in: store)
             }

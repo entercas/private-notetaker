@@ -39,6 +39,7 @@ public final class NotesService: ObservableObject {
     /// sleep (if any) and starts a fresh request with reset backoff. The UI
     /// offers this on every non-success state so the user is never stranded.
     public func retryNotes(for session: RecordingSession, in store: SessionStore) {
+        guard SummarizerClient.isConfigured else { return }
         guard let transcript = session.transcript, !transcript.isEmpty else { return }
 
         var updated = session
@@ -66,6 +67,9 @@ public final class NotesService: ObservableObject {
     /// that already have notes can carry the flag too — an interrupted
     /// regeneration — and resume the same way.
     public func resumePending(in store: SessionStore) {
+        // Without a configured server the queue can't do anything useful;
+        // pending flags survive and resume once a URL is entered.
+        guard SummarizerClient.isConfigured else { return }
         for session in store.sessions where session.notesPending == true {
             guard tasks[session.id] == nil else { continue }
             start(sessionID: session.id, in: store)

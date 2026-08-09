@@ -219,13 +219,23 @@ public struct SessionDetailView: View {
                 .buttonStyle(.borderless)
             }
         case nil:
-            Button {
-                notesService.requestNotes(for: session, in: store)
-            } label: {
-                if session.notes == nil {
-                    Label("Generate Notes", systemImage: "sparkles")
-                } else {
-                    Label("Regenerate Notes", systemImage: "arrow.clockwise")
+            if SummarizerClient.isConfigured {
+                Button {
+                    notesService.requestNotes(for: session, in: store)
+                } label: {
+                    if session.notes == nil {
+                        Label("Generate Notes", systemImage: "sparkles")
+                    } else {
+                        Label("Regenerate Notes", systemImage: "arrow.clockwise")
+                    }
+                }
+            } else if session.notes == nil {
+                VStack(alignment: .leading, spacing: 6) {
+                    Label("AI notes are optional and require your own server", systemImage: "sparkles")
+                        .foregroundStyle(.secondary)
+                    Text("Add your self-hosted summarizer's URL in Settings to enable them. Only transcript text is ever sent to it — audio never leaves this device.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
             }
         }
