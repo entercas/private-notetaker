@@ -40,6 +40,10 @@ targets:
         CODE_SIGN_STYLE: Automatic
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        # Required by App Store validation (error 90474): orientations must
+        # be declared; iPad needs all four to satisfy multitasking rules.
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         INFOPLIST_KEY_NSMicrophoneUsageDescription: "PrivateNotetaker records meetings on this device only. Audio is stored locally and never leaves the device."
         INFOPLIST_KEY_NSFaceIDUsageDescription: "Face ID unlocks the app when App Lock is enabled."
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
