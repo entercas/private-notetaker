@@ -52,20 +52,60 @@ else's data because it's yours.
 
 ```mermaid
 flowchart LR
-    subgraph device["📱 iPhone / 💻 Mac — everything sensitive stays here"]
-        A["🎙️ Microphone"] --> B["WhisperKit<br/>speech-to-text"]
-        B --> C["FluidAudio<br/>speaker detection"]
-        C --> D[("AES-GCM<br/>encrypted store")]
+    classDef deviceNode fill:#e8f5e9,stroke:#2e7d32,stroke-width:1.5px,color:#1b5e20
+    classDef tunnelNode fill:#ede7f6,stroke:#5e35b1,stroke-width:1.5px,color:#311b92
+    classDef serverNode fill:#e3f2fd,stroke:#1565c0,stroke-width:1.5px,color:#0d47a1
+    classDef externalNode fill:#fafafa,stroke:#9e9e9e,stroke-dasharray:5 4,color:#616161
+
+    subgraph DEVICE["&nbsp;📱 YOUR DEVICE — iPhone / Mac&nbsp;"]
+        direction TB
+        MIC(["🎙️ Microphone"])
+        ASR["Whisper speech-to-text
+        <i>Neural Engine · on-device</i>"]
+        DIA["Speaker detection
+        <i>on-device voice clustering</i>"]
+        STORE[("🔐 Encrypted store
+        <i>AES-GCM · audio never leaves</i>")]
+        MIC --> ASR --> DIA --> STORE
     end
 
-    subgraph server["🖥️ Your server — any cloud or on-prem, no public ingress"]
-        E["Tailscale<br/>TLS front door (:443)"] --> F["FastAPI /summarize<br/>bound to 127.0.0.1"]
-        F --> G["Ollama<br/>Gemma SLM"]
+    subgraph TUNNEL["&nbsp;🔒 PRIVATE TAILNET&nbsp;"]
+        WG["WireGuard tunnel
+        <i>no public ingress
+        device-scoped ACLs</i>"]
     end
 
-    D == "transcript TEXT only<br/>HTTPS inside the WireGuard tunnel" ==> E
+    subgraph SERVER["&nbsp;🖥️ YOUR SERVER — any cloud or on-prem&nbsp;"]
+        direction TB
+        TLS["Tailscale TLS front door
+        <i>:443 · managed certificate</i>"]
+        API["FastAPI /summarize
+        <i>bound to 127.0.0.1</i>"]
+        SLM["🧠 Gemma SLM
+        <i>via Ollama · your weights,
+        your hardware</i>"]
+        TLS --> API --> SLM
+    end
 
-    HF["Hugging Face"] -. "one-time ML model downloads<br/>(no user data)" .-> B
+    STORE == "transcript
+    TEXT only" ==> WG
+    WG == "HTTPS" ==> TLS
+    SLM -. "summary · key points
+    action items · title" .-> STORE
+
+    HF["☁️ Hugging Face
+    <i>one-time ML model downloads
+    contains no user data</i>"]
+    HF -.-> ASR
+
+    class MIC,ASR,DIA,STORE deviceNode
+    class WG tunnelNode
+    class TLS,API,SLM serverNode
+    class HF externalNode
+
+    style DEVICE fill:#f9fdf9,stroke:#2e7d32,stroke-width:2px,color:#1b5e20
+    style TUNNEL fill:#faf8fd,stroke:#5e35b1,stroke-width:2px,color:#311b92
+    style SERVER fill:#f8fbfe,stroke:#1565c0,stroke-width:2px,color:#0d47a1
 ```
 
 The trust boundary is explicit:
