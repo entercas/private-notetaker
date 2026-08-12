@@ -73,6 +73,8 @@ targets:
     info:
       path: App/RecorderWidgets/Info.plist
       properties:
+        # Required by App Store validation (90360) for embedded extensions.
+        CFBundleDisplayName: Recording Status
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:
