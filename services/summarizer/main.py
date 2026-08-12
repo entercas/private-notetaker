@@ -76,7 +76,11 @@ async def summarize(req: SummarizeRequest) -> SummarizeResponse:
         transcript_text=_format_transcript(req.transcript),
     )
 
-    async with httpx.AsyncClient(timeout=120.0) as client:
+    # 280 s: below the app's 300 s client timeout, so a slow generation
+    # surfaces as a clean server error instead of a client-side timeout.
+    # A cold model load on a CPU-only VM can alone take minutes — which is
+    # also why keep_alive pins the model in memory between requests.
+    async with httpx.AsyncClient(timeout=280.0) as client:
         resp = await client.post(
             f"{OLLAMA_HOST}/api/generate",
             json={
@@ -84,6 +88,7 @@ async def summarize(req: SummarizeRequest) -> SummarizeResponse:
                 "prompt": prompt,
                 "stream": False,
                 "format": "json",
+                "keep_alive": "24h",
             },
         )
         resp.raise_for_status()

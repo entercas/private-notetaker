@@ -41,7 +41,9 @@ variable "use_gpu" {
 variable "gemma_model" {
   description = "Ollama model tag to pull on first boot"
   type        = string
-  default     = "gemma2:9b"
+  # 4b: on a CPU-only e2-standard-4, 9b took minutes per meeting-length
+  # transcript (timeouts); 4b summarizes a 6-minute meeting in ~40 s warm.
+  default     = "gemma3:4b"
 }
 
 variable "tailscale_auth_key" {
