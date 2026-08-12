@@ -17,6 +17,7 @@ public struct SessionListView: View {
     @State private var projectPromptSession: RecordingSession?
     @State private var projectPromptName = ""
     @State private var showingWelcome = false
+    @State private var searchQuery = ""
 
     public init() {}
 
@@ -48,10 +49,15 @@ public struct SessionListView: View {
                                     .foregroundStyle(.orange)
                             }
                         }
-                        sessionSections
+                        if trimmedQuery.isEmpty {
+                            sessionSections
+                        } else {
+                            searchSection
+                        }
                     }
                 }
             }
+            .searchable(text: $searchQuery, prompt: "Titles, notes, transcripts…")
             .navigationTitle("Sessions")
             .navigationDestination(for: UUID.self) { sessionID in
                 SessionDetailView(
@@ -187,6 +193,74 @@ public struct SessionListView: View {
                 ForEach(archivedSessions) { row(for: $0) }
             }
         }
+    }
+
+    // MARK: - Search
+
+    private var trimmedQuery: String {
+        searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Everything searchable lives on-device; archived sessions are included
+    /// deliberately — finding old recordings is what search is for.
+    private var searchResults: [RecordingSession] {
+        store.sessions.filter { matches($0, query: trimmedQuery) }
+    }
+
+    @ViewBuilder
+    private var searchSection: some View {
+        if searchResults.isEmpty {
+            ContentUnavailableView.search(text: trimmedQuery)
+        } else {
+            Section("Results (\(searchResults.count))") {
+                ForEach(searchResults) { session in
+                    VStack(alignment: .leading, spacing: 4) {
+                        row(for: session)
+                        if let context = matchContext(session, query: trimmedQuery) {
+                            Text(context)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(2)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func matches(_ session: RecordingSession, query: String) -> Bool {
+        if session.title.localizedCaseInsensitiveContains(query) { return true }
+        if session.project?.localizedCaseInsensitiveContains(query) == true { return true }
+        if let notes = session.notes {
+            if notes.summary.localizedCaseInsensitiveContains(query) { return true }
+            if notes.keyPoints.contains(where: { $0.localizedCaseInsensitiveContains(query) }) { return true }
+            if notes.actionItems.contains(where: { $0.localizedCaseInsensitiveContains(query) }) { return true }
+        }
+        if let transcript = session.transcript {
+            return transcript.contains {
+                $0.text.localizedCaseInsensitiveContains(query)
+                    || $0.speaker?.localizedCaseInsensitiveContains(query) == true
+            }
+        }
+        return false
+    }
+
+    /// One line showing where the query matched, so results make sense
+    /// when the hit is buried in a transcript rather than the title.
+    private func matchContext(_ session: RecordingSession, query: String) -> String? {
+        if let segment = session.transcript?.first(where: { $0.text.localizedCaseInsensitiveContains(query) }) {
+            let speaker = Diarizer.label(for: segment)
+            return "\(speaker): “\(segment.text)”"
+        }
+        if let notes = session.notes {
+            if let point = notes.keyPoints.first(where: { $0.localizedCaseInsensitiveContains(query) }) {
+                return "Key point: \(point)"
+            }
+            if let item = notes.actionItems.first(where: { $0.localizedCaseInsensitiveContains(query) }) {
+                return "Action item: \(item)"
+            }
+        }
+        return nil
     }
 
     // MARK: - Rows
