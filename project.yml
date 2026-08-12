@@ -8,7 +8,7 @@ options:
 settingGroups:
   distribution:
     MARKETING_VERSION: "1.0.0"
-    CURRENT_PROJECT_VERSION: 2
+    CURRENT_PROJECT_VERSION: 3
     # Only standard/exempt encryption (HTTPS, CryptoKit) — skips the App
     # Store Connect export-compliance questionnaire on every upload.
     INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
@@ -25,9 +25,17 @@ targets:
       - path: App/iOS
     dependencies:
       - package: NotetakerKit
+      - target: RecorderWidgets
     # No ATS exception: the summarizer is reached over HTTPS at its MagicDNS
     # hostname (tailscale serve terminates TLS on the VM), so default ATS
     # policy applies unmodified.
+    #
+    # UIBackgroundModes has no INFOPLIST_KEY_ build-setting form, so it goes
+    # through an explicit info block (merged with the generated plist keys).
+    info:
+      path: App/iOS/Info.plist
+      properties:
+        UIBackgroundModes: [audio]
     settings:
       groups: [distribution]
       base:
@@ -40,6 +48,8 @@ targets:
         CODE_SIGN_STYLE: Automatic
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        # Lock Screen / Dynamic Island recording indicator (RecorderWidgets).
+        INFOPLIST_KEY_NSSupportsLiveActivities: YES
         # Required by App Store validation (error 90474): orientations must
         # be declared; iPad needs all four to satisfy multitasking rules.
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
@@ -51,6 +61,31 @@ targets:
         INFOPLIST_KEY_NSFaceIDUsageDescription: "Face ID unlocks the app when App Lock is enabled."
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         SWIFT_VERSION: "5.9"
+
+  RecorderWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: App/RecorderWidgets
+    dependencies:
+      - package: NotetakerKit
+        product: NotetakerActivityKit
+    info:
+      path: App/RecorderWidgets/Info.plist
+      properties:
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.rahultn.privatenotetaker.widgets
+        PRODUCT_NAME: RecorderWidgets
+        GENERATE_INFOPLIST_FILE: YES
+        DEVELOPMENT_TEAM: YQSS8GQ6Y4
+        CODE_SIGN_STYLE: Automatic
+        SWIFT_VERSION: "5.9"
+        SKIP_INSTALL: YES
+        MARKETING_VERSION: "1.0.0"
+        CURRENT_PROJECT_VERSION: 3
 
   PrivateNotetaker-macOS:
     type: application

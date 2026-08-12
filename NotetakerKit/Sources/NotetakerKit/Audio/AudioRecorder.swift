@@ -45,6 +45,9 @@ public final class AudioRecorder: ObservableObject {
     private var file: AVAudioFile?
     private var timer: Timer?
     private var startDate: Date?
+    #if os(iOS)
+    private let liveActivity = RecordingActivityController()
+    #endif
     /// Elapsed recording time banked across pauses; `elapsed` is this plus
     /// the time since the current segment's `startDate`.
     private var accumulated: TimeInterval = 0
@@ -115,6 +118,9 @@ public final class AudioRecorder: ObservableObject {
         elapsed = 0
         isRecording = true
         isPaused = false
+        #if os(iOS)
+        liveActivity.recordingStarted()
+        #endif
 
         timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
             Task { @MainActor in
@@ -148,6 +154,9 @@ public final class AudioRecorder: ObservableObject {
         engine.pause()
         isPaused = true
         level = 0
+        #if os(iOS)
+        liveActivity.recordingPaused(elapsed: accumulated)
+        #endif
     }
 
     public func resume() throws {
@@ -155,6 +164,9 @@ public final class AudioRecorder: ObservableObject {
         try engine.start()
         startDate = .now
         isPaused = false
+        #if os(iOS)
+        liveActivity.recordingResumed(elapsed: accumulated)
+        #endif
     }
 
     /// Stops recording and returns the final duration. Safe to call in any
@@ -183,6 +195,9 @@ public final class AudioRecorder: ObservableObject {
         isPaused = false
         level = 0
         inputDeviceName = nil
+        #if os(iOS)
+        liveActivity.recordingStopped()
+        #endif
 
         #if os(iOS)
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)

@@ -8,7 +8,11 @@ let package = Package(
         .macOS(.v14)
     ],
     products: [
-        .library(name: "NotetakerKit", targets: ["NotetakerKit"])
+        .library(name: "NotetakerKit", targets: ["NotetakerKit"]),
+        // Tiny standalone product so the widget extension can share the
+        // Live Activity attributes without linking the whole app stack
+        // (WhisperKit/FluidAudio) into an extension.
+        .library(name: "NotetakerActivityKit", targets: ["NotetakerActivityKit"])
     ],
     dependencies: [
         .package(url: "https://github.com/argmaxinc/WhisperKit.git", from: "1.0.0"),
@@ -22,8 +26,10 @@ let package = Package(
             name: "NotetakerKit",
             dependencies: [
                 .product(name: "WhisperKit", package: "WhisperKit"),
-                .product(name: "FluidAudio", package: "FluidAudio")
+                .product(name: "FluidAudio", package: "FluidAudio"),
+                "NotetakerActivityKit"
             ]
-        )
+        ),
+        .target(name: "NotetakerActivityKit")
     ]
 )
