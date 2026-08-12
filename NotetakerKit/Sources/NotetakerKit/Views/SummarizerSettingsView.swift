@@ -48,10 +48,25 @@ struct SummarizerSettingsView: View {
                         .textInputAutocapitalization(.never)
                         .keyboardType(.URL)
                         #endif
+                    // Live validation feedback — shows exactly what the app
+                    // resolved, so config problems are visible right here.
+                    if baseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Label("No server configured", systemImage: "circle.dashed")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else if SummarizerClient.isConfigured {
+                        Label("Using: \(SummarizerClient.baseURLString)", systemImage: "checkmark.circle")
+                            .font(.caption)
+                            .foregroundStyle(.green)
+                    } else {
+                        Label("Not a valid server URL", systemImage: "exclamationmark.triangle")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                    }
                 } header: {
-                    Text("Summarizer (Optional)")
+                    Text("Summarizer")
                 } footer: {
-                    Text("AI notes require your own self-hosted summarizer server, typically reached over a private network like Tailscale. Only transcript text is ever sent — audio never leaves this device. Setup guide: see SELF_HOSTING.md in the project repository.")
+                    Text("Your own self-hosted LLM server — see the [setup documentation](https://entercas.github.io/private-notetaker/SELF_HOSTING.html). Only transcript text is ever sent; audio never leaves this device.")
                 }
 
                 Section {

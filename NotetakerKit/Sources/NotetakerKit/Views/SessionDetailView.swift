@@ -15,6 +15,15 @@ public struct SessionDetailView: View {
     @State private var promptInput = ""
     @State private var showingProjectPrompt = false
     @State private var projectPromptName = ""
+    // Read through @AppStorage purely so this view re-renders when the URL
+    // is changed in Settings; validation itself lives in SummarizerClient.
+    @AppStorage(SummarizerClient.baseURLDefaultsKey)
+    private var storedSummarizerURL = SummarizerClient.defaultBaseURL
+
+    private var summarizerConfigured: Bool {
+        _ = storedSummarizerURL
+        return SummarizerClient.isConfigured
+    }
 
     /// Matches the SummarizerClient request timeout: a single attempt older
     /// than this should have timed out already, so something is wedged.
@@ -190,10 +199,13 @@ public struct SessionDetailView: View {
                 // inside a single List row (otherwise the row is one target).
                 .buttonStyle(.borderless)
             }
-        case .waitingForConnection:
+        case let .waitingForConnection(detail):
             VStack(alignment: .leading, spacing: 8) {
                 Label("Waiting for connection to the summarizer…", systemImage: "wifi.slash")
                     .foregroundStyle(.secondary)
+                Text(detail)
+                    .font(.caption)
+                    .foregroundStyle(.orange)
                 HStack(spacing: 24) {
                     Button("Retry Now") {
                         notesService.retryNotes(for: session, in: store)
@@ -219,7 +231,7 @@ public struct SessionDetailView: View {
                 .buttonStyle(.borderless)
             }
         case nil:
-            if SummarizerClient.isConfigured {
+            if summarizerConfigured {
                 Button {
                     notesService.requestNotes(for: session, in: store)
                 } label: {
@@ -231,9 +243,8 @@ public struct SessionDetailView: View {
                 }
             } else if session.notes == nil {
                 VStack(alignment: .leading, spacing: 6) {
-                    Label("AI notes are optional and require your own server", systemImage: "sparkles")
-                        .foregroundStyle(.secondary)
-                    Text("Add your self-hosted summarizer's URL in Settings to enable them. Only transcript text is ever sent to it — audio never leaves this device.")
+                    Text("To set up the LLM summarizer, please refer to the [documentation](https://entercas.github.io/private-notetaker/SELF_HOSTING.html).")
+                    Text("Then configure the server URL under Settings → Summarizer.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

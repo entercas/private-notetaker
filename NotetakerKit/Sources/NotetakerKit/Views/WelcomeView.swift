@@ -31,8 +31,8 @@ struct WelcomeView: View {
                 )
                 bullet(
                     icon: "sparkles",
-                    title: "AI notes are optional",
-                    detail: "Summaries require your own self-hosted server — nothing is sent to third-party AI services, ever."
+                    title: "Your own AI summarizer",
+                    detail: "AI notes run on a server you host — nothing is ever sent to third-party AI services."
                 )
             }
             .frame(maxWidth: 420, alignment: .leading)

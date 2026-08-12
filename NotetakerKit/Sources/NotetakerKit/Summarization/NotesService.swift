@@ -15,8 +15,10 @@ public final class NotesService: ObservableObject {
         /// is when the current attempt started, so the UI can offer a manual
         /// retry if it runs suspiciously long.
         case generating(since: Date)
-        /// VM unreachable — retrying automatically with backoff.
-        case waitingForConnection
+        /// VM unreachable — retrying automatically with backoff. `detail`
+        /// carries the underlying URLError description so connectivity
+        /// problems are diagnosable from the UI.
+        case waitingForConnection(detail: String)
         /// Hard failure (server / decoding error); manual retry only.
         case failed(String)
     }
@@ -112,7 +114,7 @@ public final class NotesService: ObservableObject {
                         self.tasks[sessionID] = nil
                     }
                     return
-                } catch is URLError {
+                } catch let urlError as URLError {
                     // Endpoint unreachable or timed out — .timedOut (-1001)
                     // is a URLError and lands here too. Expected whenever
                     // Tailscale is down or the model runs past the request
@@ -121,7 +123,7 @@ public final class NotesService: ObservableObject {
                     // bail without touching status, which now belongs to the
                     // manual-retry task that replaced us.
                     if Task.isCancelled { return }
-                    self.status[sessionID] = .waitingForConnection
+                    self.status[sessionID] = .waitingForConnection(detail: urlError.localizedDescription)
                     attempt += 1
                     let delay = min(2.5 * pow(2, Double(attempt)), 300) // 5s, 10s, … cap 5 min
                     try? await Task.sleep(for: .seconds(delay))

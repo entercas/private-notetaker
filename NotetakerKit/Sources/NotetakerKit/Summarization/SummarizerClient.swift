@@ -31,6 +31,11 @@ public struct SummarizerClient {
         guard let stored, !stored.isEmpty, stored != legacyDefaultBaseURL else {
             return defaultBaseURL
         }
+        // Be forgiving about a missing scheme ("myserver.ts.net"): the
+        // endpoint is HTTPS in every supported setup, so assume it.
+        if !stored.contains("://") {
+            return "https://" + stored
+        }
         return stored
     }
 
