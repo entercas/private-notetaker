@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/platform-iOS%2017%2B%20%7C%20macOS%2014%2B-blue" alt="Platforms" />
+  <img src="https://img.shields.io/badge/platform-iOS%2026%2B%20%7C%20macOS%2026%2B-blue" alt="Platforms" />
   <img src="https://img.shields.io/badge/speech--to--text-100%25%20on--device-brightgreen" alt="On-device" />
   <img src="https://img.shields.io/badge/data%20collected-none-brightgreen" alt="No data collected" />
 </p>
@@ -32,7 +32,7 @@ account, and works in airplane mode once models are downloaded.
 | | |
 |---|---|
 | 🎙️ **One-tap recording** | Pause/resume, Bluetooth mics, live input-device transparency |
-| 📝 **On-device speech-to-text** | Whisper via [WhisperKit](https://github.com/argmaxinc/WhisperKit) on the Neural Engine — selectable model sizes (base → large-v3-turbo) |
+| 📝 **On-device speech-to-text** | Apple's SpeechAnalyzer — the system speech model, live-transcribing while you record |
 | 🗣️ **On-device speaker detection** | Voice clustering via [FluidAudio](https://github.com/FluidInference/FluidAudio) labels who said what; fully correctable by hand |
 | 🏷️ **Automatic titles** | Recordings name themselves from their content the moment transcription finishes |
 | 🔐 **Encrypted at rest** | AES-GCM store (key in the Keychain), optional Face ID / Touch ID app lock |
@@ -60,8 +60,8 @@ flowchart LR
     subgraph DEVICE["&nbsp;📱 YOUR DEVICE — iPhone / Mac&nbsp;"]
         direction TB
         MIC(["🎙️ Microphone"])
-        ASR["Whisper speech-to-text
-        <i>Neural Engine · on-device</i>"]
+        ASR["SpeechAnalyzer speech-to-text
+        <i>system model · on-device · live</i>"]
         DIA["Speaker detection
         <i>on-device voice clustering</i>"]
         STORE[("🔐 Encrypted store
@@ -93,9 +93,9 @@ flowchart LR
     SLM -. "summary · key points
     action items · title" .-> STORE
 
-    HF["☁️ Hugging Face
-    <i>one-time ML model downloads
-    contains no user data</i>"]
+    HF["☁️ One-time ML model downloads
+    <i>Apple (OS-managed) + Hugging Face
+    contain no user data</i>"]
     HF -.-> ASR
 
     class MIC,ASR,DIA,STORE deviceNode

@@ -7,7 +7,7 @@ import FluidAudio
 //
 // Network policy (see CLAUDE.md / docs/NETWORK_AUDIT.md): the one-time model
 // download from Hugging Face is the ONLY permitted network access here.
-// Unlike WhisperKit, FluidAudio makes no hub calls once models are cached —
+// FluidAudio makes no hub calls once models are cached —
 // and as a backstop, ModelHub.offlineMode is switched on whenever the cache
 // is complete, which makes any unexpected network attempt throw instead.
 public final class SpeakerDetector {

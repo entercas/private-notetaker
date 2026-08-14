@@ -322,9 +322,7 @@ public struct SessionDetailView: View {
         }
         switch transcription.modelState {
         case let .downloading(fraction):
-            return "Downloading transcription model… \(Int(fraction * 100))%"
-        case .loading:
-            return "Loading transcription model…"
+            return "Downloading speech model… \(Int(fraction * 100))%"
         default:
             return "Transcribing…"
         }

@@ -4,32 +4,35 @@ Hardening-pass audit of every network touchpoint in the codebase, checked agains
 non-negotiable constraints in `CLAUDE.md` (audio never leaves the device; only transcript text
 crosses the network, and only to the user's own VM).
 
-Audited: 2026-07-12, at WhisperKit 1.0.0; re-audited 2026-08-08 when adding FluidAudio 0.15.5
+Audited: 2026-07-12 (WhisperKit era); re-audited 2026-08-08 when adding FluidAudio 0.15.5,
+and 2026-08-14 when transcription moved to Apple's SpeechAnalyzer
 (`NotetakerKit/Package.resolved`).
 Method: grep of all Swift sources (app + resolved package checkouts) for `URLSession`,
 `URLRequest`, `NWConnection`, socket APIs, data/download/upload tasks, and hardcoded URLs;
-plus a scan of WhisperKit and FluidAudio internals for telemetry/analytics frameworks (none
-found).
+plus a scan of FluidAudio internals for telemetry/analytics frameworks (none found).
 
 **Verdict: exactly three app-side network touchpoints exist, all permitted. No third-party
 telemetry, analytics, or unexpected endpoints were found.**
 
-## 1. WhisperKit model download (one-time, permitted)
+## 1. System speech-model download via AssetInventory (one-time, permitted)
 
-- **Code path**: `TranscriptionService.loadedWhisperKit()` →
-  `WhisperKit.download(variant:)` → WhisperKit's vendored Hugging Face Hub client
-  (`ArgmaxCore/External/Hub/HubApi.swift`, endpoint `https://huggingface.co`).
-- **What it sends**: HTTPS GET requests for the "base" Whisper CoreML model files. Request
-  content is only the model repo/file paths — no audio, no transcripts, no identifiers beyond
-  what any HTTPS fetch carries.
-- **What it receives**: model weights, cached locally; subsequent launches resolve against the
-  cache and make no network calls.
-- **When**: first transcription only (or after the cache is deleted).
-- **Why permitted**: CLAUDE.md designates the one-time model download as the only allowed
-  third-party network access. The model then runs entirely on-device.
-- **Note**: the WhisperKit package also contains TTSKit and SpeakerKit modules with their own
-  hub-download code paths. This app never invokes them; they are compiled but dead code, and
-  they use the same huggingface.co endpoint if ever called.
+_2026-08-14: transcription switched from WhisperKit to Apple's SpeechAnalyzer
+(`whisperkit-baseline` git tag preserves the old engine). This touchpoint changed
+accordingly; the WhisperKit/Hugging Face path no longer exists in the app._
+
+- **Code path**: `SpeechEngine.ensureAssets(for:)` →
+  `AssetInventory.assetInstallationRequest(supporting:)` → the **operating system**
+  downloads Apple's on-device speech model as a managed system asset.
+- **What it sends**: the download is performed by the OS, not the app, against Apple's
+  asset servers — the same mechanism Keyboard/Dictation models use. The app only asks
+  for the asset; no audio, transcripts, or identifiers are involved.
+- **What it receives**: the system speech model, stored and managed by the OS (shared
+  across apps; not in this app's container).
+- **When**: first transcription on a device that doesn't already have the model (many
+  devices already do, via system dictation).
+- **Why permitted**: same category as the previous engine's model download — one-time
+  model provisioning; inference then runs entirely on-device with no authorization or
+  server round-trips (`SpeechTranscriber` is Apple's fully on-device module).
 
 ## 2. `POST /summarize` to the user's own VM (permitted)
 
@@ -61,7 +64,7 @@ telemetry, analytics, or unexpected endpoints were found.**
 - **What it receives**: CoreML models, cached under
   `Application Support/FluidAudio/Models/`; diarization then runs entirely on-device
   (Neural Engine).
-- **When**: first speaker detection only. Unlike WhisperKit, FluidAudio makes **no** hub
+- **When**: first speaker detection only. FluidAudio makes **no** hub
   metadata calls once models are cached. As a backstop, `SpeakerDetector` flips
   `ModelHub.offlineMode = true` whenever the cache is complete, which makes any unexpected
   network attempt throw (`DownloadError.networkDisabled`) rather than connect.
@@ -80,7 +83,7 @@ telemetry, analytics, or unexpected endpoints were found.**
   read only from local files; gap-based turn splitting and title suggestion are pure text/
   timing heuristics; export builds a local string. Voice-based diarization inference
   (touchpoint 3's models) also runs fully on-device.
-- **swift-argument-parser** (WhisperKit transitive dependency): CLI parsing only, no network.
+- **swift-argument-parser** (FluidAudio transitive dependency): CLI parsing only, no network.
 - **No CloudKit yet**: sync (build-plan phase 9) is not implemented; nothing registers cloud
   containers.
 - **Sandbox backstop (macOS)**: the app has only `com.apple.security.network.client` — it can
@@ -96,5 +99,5 @@ telemetry, analytics, or unexpected endpoints were found.**
 
 ## Re-audit triggers
 
-Re-run this audit when: bumping WhisperKit or FluidAudio (new versions could add telemetry),
-adding CloudKit sync (phase 9), or adding any new dependency.
+Re-run this audit when: bumping FluidAudio (new versions could add telemetry), adding
+CloudKit sync (phase 9), or adding any new dependency.

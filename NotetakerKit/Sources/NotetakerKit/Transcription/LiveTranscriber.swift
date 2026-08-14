@@ -1,152 +1,147 @@
 import AVFoundation
 import Foundation
-import WhisperKit
+import Speech
 
-// Live transcription: audio is transcribed incrementally WHILE it is being
-// recorded, so a meeting-length transcript is ready moments after Stop.
-// This is also what makes screen-off work end-to-end — the active recording
-// session legitimately keeps the app running in the background, and the
-// transcription rides along inside it (no post-hoc multi-minute job for iOS
-// to suspend).
+// Live transcription: SpeechAnalyzer consumes tap buffers WHILE recording,
+// so a meeting-length transcript is ready moments after Stop. The active
+// recording session legitimately keeps the app running with the screen off,
+// and the analyzer streams along inside it. All processing is on-device.
 //
-// Same privacy envelope as everything else: samples come from the recording
-// tap, inference is on-device WhisperKit, nothing leaves the process.
-//
-// @unchecked Sendable: the converter state is touched only by the audio
-// render thread (serial by contract), and all shared mutable state lives in
-// the internal actor.
+// @unchecked Sendable: converter state is touched only by the audio render
+// thread (serial by contract); everything else is immutable or actor-hopped
+// through the input stream / results task.
 public final class LiveTranscriber: @unchecked Sendable {
-    public typealias KitProvider = @Sendable () async throws -> WhisperKit
+    private let transcriber: SpeechTranscriber
+    private let analyzer: SpeechAnalyzer
+    private let input: AsyncStream<AnalyzerInput>
+    private let continuation: AsyncStream<AnalyzerInput>.Continuation
+    private let collector: Collector
 
-    private static let targetFormat = AVAudioFormat(
-        commonFormat: .pcmFormatFloat32, sampleRate: 16_000, channels: 1, interleaved: false
-    )!
-
-    private let accumulator: Accumulator
+    /// The format the analyzer wants buffers in (nil = feed hardware format).
+    private let analyzerFormat: AVAudioFormat?
 
     // Render-thread-only state.
     private var converter: AVAudioConverter?
     private var converterInputFormat: AVAudioFormat?
 
-    public init(
-        kitProvider: @escaping KitProvider,
+    private init(
+        transcriber: SpeechTranscriber,
+        analyzerFormat: AVAudioFormat?,
         onUpdate: @escaping @MainActor @Sendable ([TranscriptSegment]) -> Void
     ) {
-        accumulator = Accumulator(kitProvider: kitProvider, onUpdate: onUpdate)
+        self.transcriber = transcriber
+        self.analyzerFormat = analyzerFormat
+        analyzer = SpeechAnalyzer(modules: [transcriber])
+        (input, continuation) = AsyncStream.makeStream(of: AnalyzerInput.self)
+        collector = Collector(results: transcriber.results, onUpdate: onUpdate)
     }
 
-    /// Called from the recording tap with hardware-format buffers. Converts
-    /// to 16 kHz mono and hands off; must stay cheap (render thread).
+    /// Builds a ready-to-record live transcriber, or throws when the system
+    /// model isn't usable (unsupported locale, download failure) — callers
+    /// fall back to post-hoc transcription.
+    public static func prepared(
+        onUpdate: @escaping @MainActor @Sendable ([TranscriptSegment]) -> Void
+    ) async throws -> LiveTranscriber {
+        let locale = await SpeechEngine.bestLocale()
+        let transcriber = SpeechEngine.makeTranscriber(locale: locale)
+
+        // Live recording shouldn't stall behind a model download: only run
+        // when assets are already installed; the post-hoc path (which shows
+        // download progress) covers the first-ever transcription.
+        guard await AssetInventory.status(forModules: [transcriber]) == .installed else {
+            throw TranscriptionError.assetsNotInstalled
+        }
+
+        let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber])
+        let live = LiveTranscriber(transcriber: transcriber, analyzerFormat: format, onUpdate: onUpdate)
+        try await live.analyzer.start(inputSequence: live.input)
+        live.collector.start()
+        return live
+    }
+
+    /// Called from the recording tap with hardware-format buffers; must stay
+    /// cheap (render thread).
     func ingest(_ buffer: AVAudioPCMBuffer) {
+        guard let analyzerFormat, analyzerFormat != buffer.format else {
+            continuation.yield(AnalyzerInput(buffer: buffer))
+            return
+        }
         if converter == nil || converterInputFormat != buffer.format {
-            converter = AVAudioConverter(from: buffer.format, to: Self.targetFormat)
+            converter = AVAudioConverter(from: buffer.format, to: analyzerFormat)
             converterInputFormat = buffer.format
         }
         guard
             let converter,
-            let converted = AudioRecorder.convert(buffer, with: converter, to: Self.targetFormat),
-            let channel = converted.floatChannelData
+            let converted = AudioRecorder.convert(buffer, with: converter, to: analyzerFormat)
         else { return }
-        let samples = Array(UnsafeBufferPointer(start: channel[0], count: Int(converted.frameLength)))
-        let accumulator = accumulator
-        Task { await accumulator.append(samples) }
+        continuation.yield(AnalyzerInput(buffer: converted))
     }
 
-    /// Flushes the remaining tail and returns the full transcript. Empty
-    /// means live transcription never got going (model unavailable) — the
-    /// caller falls back to post-hoc transcription.
+    /// Ends the stream, waits for the analyzer to finalize, and returns the
+    /// full transcript. Empty on failure — callers fall back to post-hoc.
     public func finish() async -> [TranscriptSegment] {
-        await accumulator.finish()
+        continuation.finish()
+        do {
+            try await analyzer.finalizeAndFinishThroughEndOfInput()
+        } catch {
+            return []
+        }
+        return await collector.finish()
     }
 }
 
-private actor Accumulator {
-    private static let sampleRate = 16_000.0
-    /// Transcribe roughly every 25 s of audio.
-    private static let flushThreshold = Int(25 * sampleRate)
-    /// Ignore tails shorter than this — Whisper needs real signal.
-    private static let minimumChunk = Int(1 * sampleRate)
-    /// If the model never becomes ready (still downloading), stop buffering
-    /// at 15 min (~72 MB) and let the post-hoc path handle the recording.
-    private static let abandonThreshold = Int(15 * 60 * sampleRate)
-
-    private let kitProvider: LiveTranscriber.KitProvider
-    private let onUpdate: @MainActor @Sendable ([TranscriptSegment]) -> Void
-
-    private var buffer: [Float] = []
-    private var consumedSamples = 0
+/// Accumulates finalized transcriber results as they stream in.
+private actor Collector {
+    private let results: any Sendable
     private var segments: [TranscriptSegment] = []
-    private var transcribing = false
-    private var abandoned = false
-    /// Any lost chunk poisons the result: a transcript with silent holes is
-    /// worse than falling back to post-hoc transcription of the full file.
-    private var chunkFailed = false
+    private var task: Task<Void, Never>?
+    private var failed = false
+    private let onUpdate: @MainActor @Sendable ([TranscriptSegment]) -> Void
+    private let iterate: (Collector) async -> Void
 
-    init(
-        kitProvider: @escaping LiveTranscriber.KitProvider,
+    init<S: AsyncSequence & Sendable>(
+        results: S,
         onUpdate: @escaping @MainActor @Sendable ([TranscriptSegment]) -> Void
-    ) {
-        self.kitProvider = kitProvider
+    ) where S.Element == SpeechTranscriber.Result {
+        self.results = results
         self.onUpdate = onUpdate
+        self.iterate = { collector in
+            do {
+                for try await result in results {
+                    await collector.append(result)
+                }
+            } catch {
+                await collector.markFailed()
+            }
+        }
     }
 
-    func append(_ samples: [Float]) {
-        guard !abandoned else { return }
-        buffer.append(contentsOf: samples)
-        if buffer.count > Self.abandonThreshold, consumedSamples == 0 {
-            abandoned = true
-            buffer.removeAll()
-            return
-        }
-        if buffer.count >= Self.flushThreshold, !transcribing {
-            Task { await self.flush() }
-        }
+    nonisolated func start() {
+        Task { await self.begin() }
+    }
+
+    private func begin() {
+        guard task == nil else { return }
+        let iterate = iterate
+        task = Task { await iterate(self) }
+    }
+
+    private func append(_ result: SpeechTranscriber.Result) {
+        guard let segment = SpeechEngine.segment(from: result) else { return }
+        segments.append(segment)
+        let snapshot = segments
+        let callback = onUpdate
+        Task { @MainActor in callback(snapshot) }
+    }
+
+    private func markFailed() {
+        failed = true
     }
 
     func finish() async -> [TranscriptSegment] {
-        while transcribing {
-            try? await Task.sleep(for: .milliseconds(100))
-        }
-        await flush()
-        while transcribing {
-            try? await Task.sleep(for: .milliseconds(100))
-        }
-        return (abandoned || chunkFailed) ? [] : segments
-    }
-
-    private func flush() async {
-        guard !transcribing, !abandoned, buffer.count >= Self.minimumChunk else { return }
-        transcribing = true
-        defer { transcribing = false }
-
-        let chunk = buffer
-        buffer.removeAll(keepingCapacity: true)
-        let offset = Double(consumedSamples) / Self.sampleRate
-        consumedSamples += chunk.count
-
-        do {
-            let kit = try await kitProvider()
-            let results = try await kit.transcribe(
-                audioArray: chunk,
-                decodeOptions: DecodingOptions(skipSpecialTokens: true)
-            )
-            let new = results
-                .flatMap(\.segments)
-                .map { segment in
-                    TranscriptSegment(
-                        text: TranscriptionService.cleanedText(segment.text),
-                        start: TimeInterval(segment.start) + offset,
-                        end: TimeInterval(segment.end) + offset
-                    )
-                }
-                .filter { !$0.text.isEmpty }
-                .sorted { $0.start < $1.start }
-            segments.append(contentsOf: new)
-            let snapshot = segments
-            let callback = onUpdate
-            await MainActor.run { callback(snapshot) }
-        } catch {
-            chunkFailed = true
-        }
+        // The results sequence ends once the analyzer finishes; wait for
+        // the reader task to drain it.
+        await task?.value
+        return failed ? [] : segments.sorted { $0.start < $1.start }
     }
 }

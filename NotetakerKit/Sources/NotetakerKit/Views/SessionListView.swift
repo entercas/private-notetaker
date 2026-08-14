@@ -36,17 +36,10 @@ public struct SessionListView: View {
                             Section {
                                 HStack(spacing: 12) {
                                     ProgressView(value: fraction)
-                                    Text("Downloading transcription model (one-time)…")
+                                    Text("Downloading speech model (one-time)…")
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                 }
-                            }
-                        }
-                        if let advice = transcription.batteryAdvice {
-                            Section {
-                                Label(advice, systemImage: "battery.25")
-                                    .font(.caption)
-                                    .foregroundStyle(.orange)
                             }
                         }
                         if trimmedQuery.isEmpty {

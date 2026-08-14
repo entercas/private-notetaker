@@ -159,19 +159,12 @@ public struct RecordingView: View {
     private func startRecording() async {
         do {
             let url = try store.newRecordingURL()
-            // Live transcription only when the model is already on disk —
-            // otherwise buffering would race a large download; the post-hoc
-            // path (which triggers the download) handles that recording.
-            if TranscriptionModel.selected.isDownloaded {
-                let transcription = transcription
-                let live = LiveTranscriber(
-                    kitProvider: { try await transcription.warmedKit() },
-                    onUpdate: { liveSegments = $0 }
-                )
+            // Live transcription whenever the system speech model is
+            // installed; otherwise the post-hoc path (which shows download
+            // progress) covers this recording.
+            if let live = try? await LiveTranscriber.prepared(onUpdate: { liveSegments = $0 }) {
                 liveTranscriber = live
                 recorder.liveTranscriber = live
-                // Start the model load now so the first chunk doesn't wait.
-                Task { _ = try? await transcription.warmedKit() }
             }
             try await recorder.start(writingTo: url)
         } catch {

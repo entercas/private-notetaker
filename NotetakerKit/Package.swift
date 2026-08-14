@@ -4,8 +4,8 @@ import PackageDescription
 let package = Package(
     name: "NotetakerKit",
     platforms: [
-        .iOS(.v17),
-        .macOS(.v14)
+        .iOS("26.0"),
+        .macOS("26.0")
     ],
     products: [
         .library(name: "NotetakerKit", targets: ["NotetakerKit"]),
@@ -15,7 +15,6 @@ let package = Package(
         .library(name: "NotetakerActivityKit", targets: ["NotetakerActivityKit"])
     ],
     dependencies: [
-        .package(url: "https://github.com/argmaxinc/WhisperKit.git", from: "1.0.0"),
         // On-device speaker diarization (CoreML/ANE). Network policy: its
         // only permitted network access is the one-time model download from
         // Hugging Face — see docs/NETWORK_AUDIT.md.
@@ -25,7 +24,6 @@ let package = Package(
         .target(
             name: "NotetakerKit",
             dependencies: [
-                .product(name: "WhisperKit", package: "WhisperKit"),
                 .product(name: "FluidAudio", package: "FluidAudio"),
                 "NotetakerActivityKit"
             ]

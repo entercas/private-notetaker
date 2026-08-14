@@ -5,7 +5,8 @@ import Foundation
 // Network policy (CLAUDE.md): this client sends ONLY transcript text, speaker
 // labels, and segment timings — never audio, never audio-derived data, never
 // file paths — and only to the user's own summarizer VM, reached over
-// Tailscale. Together with the one-time WhisperKit model download, this is
+// Tailscale. Together with one-time ML model provisioning (system speech
+// model via the OS, speaker-detection models from Hugging Face), this is
 // the only network access in the app.
 //
 // The endpoint is HTTPS on the VM's MagicDNS hostname: `tailscale serve` on

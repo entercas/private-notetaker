@@ -7,8 +7,6 @@ struct SummarizerSettingsView: View {
     private var baseURL = SummarizerClient.defaultBaseURL
     @AppStorage(AppLock.enabledDefaultsKey)
     private var appLockEnabled = false
-    @AppStorage(TranscriptionModel.defaultsKey)
-    private var selectedModelRawValue = TranscriptionModel.platformDefault.rawValue
     @AppStorage(SpeakerDetector.enabledDefaultsKey)
     private var speakerDetectionEnabled = true
 
@@ -16,21 +14,19 @@ struct SummarizerSettingsView: View {
         NavigationStack {
             Form {
                 Section {
-                    ForEach(TranscriptionModel.allCases) { model in
-                        modelRow(for: model)
-                    }
+                    LabeledContent("Engine", value: "Apple on-device speech")
                     if case let .downloading(fraction) = transcription.modelState {
                         HStack(spacing: 12) {
                             ProgressView(value: fraction)
-                            Text("Downloading… \(Int(fraction * 100))%")
+                            Text("Downloading speech model… \(Int(fraction * 100))%")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
                     }
                 } header: {
-                    Text("Transcription Model")
+                    Text("Transcription")
                 } footer: {
-                    Text("Models are downloaded once from Hugging Face and cached on-device — the only third-party network access in the app. Larger models are more accurate but slower and use more power.")
+                    Text("Transcription runs entirely on this device using the system speech model, which iOS manages and downloads once. Audio never leaves the device.")
                 }
 
                 Section {
@@ -90,36 +86,4 @@ struct SummarizerSettingsView: View {
         #endif
     }
 
-    private func modelRow(for model: TranscriptionModel) -> some View {
-        Button {
-            guard model.rawValue != selectedModelRawValue else { return }
-            selectedModelRawValue = model.rawValue
-            transcription.modelSelectionChanged()
-        } label: {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(model.displayName)
-                    Text(model.isDownloaded
-                        ? "\(model.approximateDownloadSize) · Downloaded"
-                        : model.approximateDownloadSize)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    #if os(iOS)
-                    if model.isLarge {
-                        Text("May exceed iPhone memory — the app can be terminated while loading this model.")
-                            .font(.caption)
-                            .foregroundStyle(.orange)
-                    }
-                    #endif
-                }
-                Spacer()
-                if model.rawValue == selectedModelRawValue {
-                    Image(systemName: "checkmark")
-                        .foregroundStyle(.tint)
-                }
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
 }
