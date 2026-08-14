@@ -36,6 +36,11 @@ public final class AudioRecorder: ObservableObject {
 
     public private(set) var currentFileURL: URL?
 
+    /// When set before start(), receives every captured buffer for
+    /// incremental transcription. The tap captures it at install time, so it
+    /// must be assigned before recording begins.
+    public var liveTranscriber: LiveTranscriber?
+
     /// Set when the recorder had to stop itself (e.g. an audio route change
     /// it couldn't recover from) so the UI can finalize the partial recording
     /// and explain what happened.
@@ -230,6 +235,9 @@ public final class AudioRecorder: ObservableObject {
             converter = created
         }
 
+        // Captured once on the main actor; the tap closure runs on the
+        // render thread and must not touch main-actor properties.
+        let live = liveTranscriber
         input.installTap(onBus: 0, bufferSize: 4096, format: format) { [weak self] buffer, _ in
             let writeBuffer: AVAudioPCMBuffer
             if let converter {
@@ -239,6 +247,7 @@ public final class AudioRecorder: ObservableObject {
                 writeBuffer = buffer
             }
             try? file.write(from: writeBuffer)
+            live?.ingest(buffer)
             let level = Self.normalizedLevel(of: buffer)
             Task { @MainActor in
                 self?.level = level
@@ -249,7 +258,7 @@ public final class AudioRecorder: ObservableObject {
     /// Converts one tap buffer to the file's format (sample rate / channel
     /// layout). Runs on the tap's render thread; the converter is used
     /// serially from that single thread.
-    private static func convert(
+    nonisolated static func convert(
         _ buffer: AVAudioPCMBuffer,
         with converter: AVAudioConverter,
         to format: AVAudioFormat

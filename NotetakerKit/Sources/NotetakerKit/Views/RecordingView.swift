@@ -5,6 +5,8 @@ public struct RecordingView: View {
     @ObservedObject private var transcription: TranscriptionService
     @StateObject private var recorder = AudioRecorder()
     @State private var errorMessage: String?
+    @State private var liveTranscriber: LiveTranscriber?
+    @State private var liveSegments: [TranscriptSegment] = []
     @Environment(\.dismiss) private var dismiss
     private let autoStart: Bool
 
@@ -78,6 +80,17 @@ public struct RecordingView: View {
                     .foregroundStyle(.secondary)
             }
 
+            if recorder.isRecording, !liveSegments.isEmpty {
+                // Rolling tail of the live transcript.
+                Text(liveSegments.suffix(2).map(\.text).joined(separator: " "))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(3)
+                    .padding(.horizontal, 32)
+                    .animation(.default, value: liveSegments.count)
+            }
+
             Spacer()
         }
         .padding()
@@ -146,6 +159,20 @@ public struct RecordingView: View {
     private func startRecording() async {
         do {
             let url = try store.newRecordingURL()
+            // Live transcription only when the model is already on disk —
+            // otherwise buffering would race a large download; the post-hoc
+            // path (which triggers the download) handles that recording.
+            if TranscriptionModel.selected.isDownloaded {
+                let transcription = transcription
+                let live = LiveTranscriber(
+                    kitProvider: { try await transcription.warmedKit() },
+                    onUpdate: { liveSegments = $0 }
+                )
+                liveTranscriber = live
+                recorder.liveTranscriber = live
+                // Start the model load now so the first chunk doesn't wait.
+                Task { _ = try? await transcription.warmedKit() }
+            }
             try await recorder.start(writingTo: url)
         } catch {
             errorMessage = error.localizedDescription
@@ -155,13 +182,34 @@ public struct RecordingView: View {
     private func finishRecording() {
         let duration = recorder.stop()
         guard let url = recorder.currentFileURL else { return }
-        let session = RecordingSession(
+        var session = RecordingSession(
             title: Self.defaultTitle(for: .now),
             duration: duration,
             audioFileName: url.lastPathComponent
         )
-        store.add(session)
-        transcription.transcribe(session, in: store)
+        let live = liveTranscriber
+        liveTranscriber = nil
+        recorder.liveTranscriber = nil
+        liveSegments = []
+
+        Task {
+            let liveTranscript = await live?.finish() ?? []
+            if !liveTranscript.isEmpty {
+                session.transcript = liveTranscript
+                if let title = TitleSuggester.suggestedTitle(from: liveTranscript) {
+                    session.title = title
+                }
+                store.add(session)
+                if SpeakerDetector.isEnabled {
+                    transcription.detectSpeakers(for: session, in: store)
+                }
+            } else {
+                // Live transcription unavailable or failed mid-way — the
+                // classic full-file path still covers the recording.
+                store.add(session)
+                transcription.transcribe(session, in: store)
+            }
+        }
     }
 
     private static func timeString(_ interval: TimeInterval) -> String {
