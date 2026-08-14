@@ -1,5 +1,8 @@
 import Foundation
 import WhisperKit
+#if os(iOS)
+import UIKit
+#endif
 
 // On-device transcription via WhisperKit (CoreML Whisper).
 //
@@ -57,12 +60,16 @@ public final class TranscriptionService: ObservableObject {
         guard status[session.id] != .transcribing else { return }
         status[session.id] = .transcribing
         updateBatteryAdvice()
+        updateIdleTimer()
 
         Task {
             do {
                 let audioURL = try store.audioFileURL(for: session)
                 let kit = try await loadedWhisperKit()
-                let options = DecodingOptions(skipSpecialTokens: true)
+                // VAD chunking: long recordings are split at silence and
+                // decoded chunk-by-chunk instead of as one giant pass —
+                // essential for meeting-length audio on iPhone.
+                let options = DecodingOptions(skipSpecialTokens: true, chunkingStrategy: .vad)
                 let results = try await kit.transcribe(audioPath: audioURL.path, decodeOptions: options)
 
                 var segments = results
@@ -100,7 +107,24 @@ public final class TranscriptionService: ObservableObject {
             if !status.values.contains(.transcribing) {
                 batteryAdvice = nil
             }
+            updateIdleTimer()
         }
+    }
+
+    /// Transcribing a long recording takes minutes; if the screen auto-locks
+    /// meanwhile, iOS suspends the app and the work silently dies. Keep the
+    /// screen awake while any transcription is in flight.
+    private func updateIdleTimer() {
+        #if os(iOS)
+        UIApplication.shared.isIdleTimerDisabled = status.values.contains(.transcribing)
+        #endif
+    }
+
+    /// The loaded (or loading) WhisperKit instance for the selected model —
+    /// used by LiveTranscriber so live and post-hoc transcription share one
+    /// model in memory.
+    func warmedKit() async throws -> WhisperKit {
+        try await loadedWhisperKit()
     }
 
     /// Re-runs voice-based speaker detection on an existing transcript (e.g.
@@ -110,6 +134,7 @@ public final class TranscriptionService: ObservableObject {
         guard let transcript = session.transcript, !transcript.isEmpty else { return }
         guard status[session.id] != .transcribing else { return }
         status[session.id] = .transcribing
+        updateIdleTimer()
 
         Task {
             do {
@@ -127,6 +152,7 @@ public final class TranscriptionService: ObservableObject {
             } catch {
                 status[session.id] = .failed(error.localizedDescription)
             }
+            updateIdleTimer()
         }
     }
 
@@ -153,7 +179,7 @@ public final class TranscriptionService: ObservableObject {
     /// that still slip through, and maps Whisper's `[BLANK_AUDIO]` marker to
     /// empty so silent segments are dropped and the UI shows its existing
     /// "No speech detected" state.
-    private static func cleanedText(_ raw: String) -> String {
+    nonisolated static func cleanedText(_ raw: String) -> String {
         var text = raw.replacingOccurrences(of: "<\\|[^|]*\\|>", with: "", options: .regularExpression)
         text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if text == "[BLANK_AUDIO]" { return "" }
