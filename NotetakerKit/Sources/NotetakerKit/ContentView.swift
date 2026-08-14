@@ -45,5 +45,17 @@ public struct ContentView: View {
                 break
             }
         }
+        #if os(iOS)
+        // iOS captures an app-switcher screenshot during the .inactive
+        // transition, before .background fires. Cover the window with an
+        // opaque layer so the snapshot never contains session content.
+        .overlay {
+            if scenePhase != .active {
+                Rectangle()
+                    .fill(.background)
+                    .ignoresSafeArea()
+            }
+        }
+        #endif
     }
 }

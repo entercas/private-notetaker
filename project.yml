@@ -8,7 +8,7 @@ options:
 settingGroups:
   distribution:
     MARKETING_VERSION: "1.0.0"
-    CURRENT_PROJECT_VERSION: 4
+    CURRENT_PROJECT_VERSION: 5
     # Only standard/exempt encryption (HTTPS, CryptoKit) — skips the App
     # Store Connect export-compliance questionnaire on every upload.
     INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
@@ -23,6 +23,8 @@ targets:
     platform: iOS
     sources:
       - path: App/iOS
+    resources:
+      - App/iOS/PrivacyInfo.xcprivacy
     dependencies:
       - package: NotetakerKit
       - target: RecorderWidgets
@@ -67,6 +69,8 @@ targets:
     platform: iOS
     sources:
       - path: App/RecorderWidgets
+    resources:
+      - App/RecorderWidgets/PrivacyInfo.xcprivacy
     dependencies:
       - package: NotetakerKit
         product: NotetakerActivityKit
@@ -87,7 +91,7 @@ targets:
         SWIFT_VERSION: "5.9"
         SKIP_INSTALL: YES
         MARKETING_VERSION: "1.0.0"
-        CURRENT_PROJECT_VERSION: 4
+        CURRENT_PROJECT_VERSION: 5
 
   PrivateNotetaker-macOS:
     type: application
