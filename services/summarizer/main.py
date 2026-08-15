@@ -40,8 +40,8 @@ class SummarizeResponse(BaseModel):
     title: str = ""
 
 
-PROMPT_TEMPLATE = """You are taking notes on a meeting transcript. Read the transcript below \
-and produce structured notes.
+PROMPT_TEMPLATE = """You are a professional meeting note-taker. Read the full transcript below \
+and produce detailed, high-quality meeting notes.
 
 Meeting title: {title}
 
@@ -50,10 +50,16 @@ Transcript:
 
 Respond ONLY with valid JSON, no preamble, no markdown fences, in exactly this shape:
 {{
-  "title": "2-4 word meeting title",
-  "summary": "2-4 sentence summary of what was discussed",
-  "key_points": ["short bullet", "short bullet"],
-  "action_items": ["who owns what, if stated"]
+  "title": "A specific 2-4 word title capturing the exact topic. Not generic — 'Q3 Budget Review' not 'Team Meeting', 'iOS Launch Retro' not 'Project Discussion'.",
+  "summary": "A thorough summary written in full paragraphs. Cover what was discussed, the key decisions made, important context, and any open questions. Write enough that someone who missed the meeting is fully caught up.",
+  "key_points": [
+    "Each bullet is a complete, self-contained point with enough detail to stand alone. Include context, not just topics.",
+    "Example: 'The team agreed to delay the v2 launch by two weeks to allow time for load testing.' not just 'Launch delay.'"
+  ],
+  "action_items": [
+    "Format: 'Owner: specific action they committed to, with any deadline or dependency mentioned.'",
+    "If no owner was stated, write 'Team: action.' Only include items that were explicitly committed to."
+  ]
 }}
 """
 

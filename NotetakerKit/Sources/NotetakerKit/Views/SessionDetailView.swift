@@ -149,24 +149,19 @@ public struct SessionDetailView: View {
 
     @ViewBuilder
     private func notesSection(for session: RecordingSession) -> some View {
-        // Notes and generation status are independent: regeneration shows
-        // its progress below the existing notes instead of hiding them.
         if let notes = session.notes {
-            Text(notes.summary)
-            if !notes.keyPoints.isEmpty {
-                bulletList(title: "Key Points", items: notes.keyPoints, bullet: "•")
+            // One-line summary preview so the section is informative at a glance.
+            if !notes.summary.isEmpty {
+                Text(notes.summary)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
             }
-            if !notes.actionItems.isEmpty {
-                bulletList(title: "Action Items", items: notes.actionItems, bullet: "→")
-            }
-            // Inline rather than a toolbar item: conditional toolbar buttons
-            // proved unreliable/undiscoverable on iOS.
-            Button {
-                copyNotes(session)
+            NavigationLink {
+                AINotesView(store: store, sessionID: session.id)
             } label: {
-                Label("Copy Notes", systemImage: "doc.on.doc")
+                Label("View AI Summary", systemImage: "sparkles")
             }
-            .buttonStyle(.borderless)
         }
 
         switch notesService.status[session.id] {
@@ -252,16 +247,6 @@ public struct SessionDetailView: View {
         }
     }
 
-    private func bulletList(title: String, items: [String], bullet: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-                .font(.subheadline.bold())
-            ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                Text("\(bullet) \(item)")
-            }
-        }
-    }
-
     @ViewBuilder
     private func transcriptSection(for session: RecordingSession) -> some View {
         switch transcription.status[session.id] {
@@ -286,16 +271,9 @@ public struct SessionDetailView: View {
                         .foregroundStyle(.secondary)
                 } else {
                     NavigationLink {
-                        TranscriptView(store: store, sessionID: session.id)
+                        TranscriptView(store: store, transcription: transcription, sessionID: session.id)
                     } label: {
                         Label("View Transcript", systemImage: "text.quote")
-                    }
-                    if SpeakerDetector.isEnabled {
-                        Button {
-                            transcription.detectSpeakers(for: session, in: store)
-                        } label: {
-                            Label("Detect Speakers", systemImage: "person.2.wave.2")
-                        }
                     }
                 }
             } else {
@@ -304,16 +282,6 @@ public struct SessionDetailView: View {
                 }
             }
         }
-    }
-
-    private func copyNotes(_ session: RecordingSession) {
-        guard let text = SessionExporter.notesMarkdown(for: session) else { return }
-        #if os(iOS)
-        UIPasteboard.general.string = text
-        #else
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
-        #endif
     }
 
     private var modelStatusText: String {

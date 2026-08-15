@@ -14,6 +14,7 @@ struct TranscriptView: View {
     }
 
     @ObservedObject var store: SessionStore
+    @ObservedObject var transcription: TranscriptionService
     let sessionID: UUID
 
     @State private var prompt: Prompt?
@@ -51,6 +52,21 @@ struct TranscriptView: View {
                         copyTranscript(session)
                     } label: {
                         Label("Copy Transcript", systemImage: "doc.on.doc")
+                    }
+                }
+            }
+            // Show "Detect Speakers" only when diarization hasn't run yet
+            // (all segments unlabeled). Disappears once speakers are assigned.
+            if let session,
+               SpeakerDetector.isEnabled,
+               let transcript = session.transcript,
+               !transcript.isEmpty,
+               transcript.allSatisfy({ $0.speaker == nil }) {
+                ToolbarItem {
+                    Button {
+                        transcription.detectSpeakers(for: session, in: store)
+                    } label: {
+                        Label("Detect Speakers", systemImage: "person.2.wave.2")
                     }
                 }
             }

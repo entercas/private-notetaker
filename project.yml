@@ -17,6 +17,37 @@ packages:
   NotetakerKit:
     path: NotetakerKit
 
+schemes:
+  PrivateNotetaker-iOS:
+    build:
+      targets:
+        PrivateNotetaker-iOS: all
+        RecorderWidgets: all
+    run:
+      config: Debug
+    test:
+      config: Debug
+    profile:
+      config: Release
+    analyze:
+      config: Debug
+    archive:
+      config: Release
+  PrivateNotetaker-macOS:
+    build:
+      targets:
+        PrivateNotetaker-macOS: all
+    run:
+      config: Debug
+    test:
+      config: Debug
+    profile:
+      config: Release
+    analyze:
+      config: Debug
+    archive:
+      config: Release
+
 targets:
   PrivateNotetaker-iOS:
     type: application

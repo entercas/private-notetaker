@@ -11,7 +11,7 @@ let package = Package(
         .library(name: "NotetakerKit", targets: ["NotetakerKit"]),
         // Tiny standalone product so the widget extension can share the
         // Live Activity attributes without linking the whole app stack
-        // (WhisperKit/FluidAudio) into an extension.
+        // (FluidAudio) into an extension.
         .library(name: "NotetakerActivityKit", targets: ["NotetakerActivityKit"])
     ],
     dependencies: [
