@@ -57,6 +57,13 @@ public final class AudioRecorder: ObservableObject {
     /// the time since the current segment's `startDate`.
     private var accumulated: TimeInterval = 0
     private var routeChangeObserver: (any NSObjectProtocol)?
+    private var interruptionObserver: (any NSObjectProtocol)?
+    private var engineConfigObserver: (any NSObjectProtocol)?
+    private var mediaLostObserver: (any NSObjectProtocol)?
+    private var mediaResetObserver: (any NSObjectProtocol)?
+    /// True when the session was paused by an interruption (call, Siri, etc.)
+    /// so the interrupted-ended handler knows to attempt a resume.
+    private var pausedByInterruption = false
 
     public init() {}
 
@@ -135,13 +142,55 @@ public final class AudioRecorder: ObservableObject {
         }
 
         #if os(iOS)
+        let session = AVAudioSession.sharedInstance()
         routeChangeObserver = NotificationCenter.default.addObserver(
             forName: AVAudioSession.routeChangeNotification,
-            object: AVAudioSession.sharedInstance(),
+            object: session,
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor in
                 self?.handleRouteChange()
+            }
+        }
+        interruptionObserver = NotificationCenter.default.addObserver(
+            forName: AVAudioSession.interruptionNotification,
+            object: session,
+            queue: .main
+        ) { [weak self] notification in
+            Task { @MainActor in
+                self?.handleInterruption(notification)
+            }
+        }
+        // Engine config change: hardware sample rate renegotiated independently
+        // of a route change. Engine stops automatically but the tap stays
+        // "installed" on a dead engine — restart the tap to keep writing.
+        engineConfigObserver = NotificationCenter.default.addObserver(
+            forName: .AVAudioEngineConfigurationChange,
+            object: engine,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.handleEngineConfigChange()
+            }
+        }
+        // Media services lost/reset: the audio daemon crashed. The engine is
+        // invalid — stop cleanly and tell the user what happened.
+        mediaLostObserver = NotificationCenter.default.addObserver(
+            forName: AVAudioSession.mediaServicesWereLostNotification,
+            object: session,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.handleMediaServicesLost()
+            }
+        }
+        mediaResetObserver = NotificationCenter.default.addObserver(
+            forName: AVAudioSession.mediaServicesWereResetNotification,
+            object: session,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.handleMediaServicesLost()
             }
         }
         #endif
@@ -191,6 +240,23 @@ public final class AudioRecorder: ObservableObject {
             NotificationCenter.default.removeObserver(routeChangeObserver)
             self.routeChangeObserver = nil
         }
+        if let interruptionObserver {
+            NotificationCenter.default.removeObserver(interruptionObserver)
+            self.interruptionObserver = nil
+        }
+        if let engineConfigObserver {
+            NotificationCenter.default.removeObserver(engineConfigObserver)
+            self.engineConfigObserver = nil
+        }
+        if let mediaLostObserver {
+            NotificationCenter.default.removeObserver(mediaLostObserver)
+            self.mediaLostObserver = nil
+        }
+        if let mediaResetObserver {
+            NotificationCenter.default.removeObserver(mediaResetObserver)
+            self.mediaResetObserver = nil
+        }
+        pausedByInterruption = false
 
         timer?.invalidate()
         timer = nil
@@ -284,6 +350,63 @@ public final class AudioRecorder: ObservableObject {
     }
 
     #if os(iOS)
+    /// Phone calls, Siri, and other apps taking the audio session fire this.
+    /// On .began: pause cleanly so the file is in a consistent state.
+    /// On .ended: resume automatically if the system says it's safe to, or
+    /// leave paused (the user can resume manually) if it's not.
+    private func handleInterruption(_ notification: Notification) {
+        guard isRecording,
+              let typeValue = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+              let type = AVAudioSession.InterruptionType(rawValue: typeValue)
+        else { return }
+
+        switch type {
+        case .began:
+            if !isPaused {
+                pause()
+                pausedByInterruption = true
+            }
+        case .ended:
+            guard pausedByInterruption else { return }
+            pausedByInterruption = false
+            let optionBits = notification.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
+            let options = AVAudioSession.InterruptionOptions(rawValue: optionBits)
+            guard options.contains(.shouldResume) else { return }
+            do {
+                try AVAudioSession.sharedInstance().setActive(true)
+                try resume()
+            } catch {
+                // Couldn't reclaim the session — leave paused rather than
+                // erroring out; the user can resume or stop manually.
+            }
+        @unknown default:
+            break
+        }
+    }
+
+    /// Hardware sample rate changed without a route change — the engine
+    /// stopped automatically. Restart the tap in the new format so recording
+    /// continues without the user noticing.
+    private func handleEngineConfigChange() {
+        guard isRecording else { return }
+        do {
+            try restartTapForNewRoute()
+        } catch {
+            stop()
+            interruptionMessage = "Recording stopped: the audio hardware configuration changed and could not be resumed."
+        }
+    }
+
+    /// The OS audio daemon crashed (mediaServicesWereLost) or recovered
+    /// (mediaServicesWereReset). In either case the engine is invalid —
+    /// stop cleanly so the partial file is flushed and the user isn't left
+    /// in a stuck recording state.
+    private func handleMediaServicesLost() {
+        guard isRecording else { return }
+        stop()
+        interruptionMessage = "Recording stopped: iOS audio services were interrupted by the system. Your recording up to this point has been saved."
+    }
+
     /// Route changes (AirPods connecting/disconnecting, cable unplugged)
     /// change the input node's hardware format, which invalidates the
     /// running tap. Reinstall it in the new format — converting into the
