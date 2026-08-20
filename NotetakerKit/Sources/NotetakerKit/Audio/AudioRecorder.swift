@@ -161,18 +161,6 @@ public final class AudioRecorder: ObservableObject {
                 self?.handleInterruption(notification)
             }
         }
-        // Engine config change: hardware sample rate renegotiated independently
-        // of a route change. Engine stops automatically but the tap stays
-        // "installed" on a dead engine — restart the tap to keep writing.
-        engineConfigObserver = NotificationCenter.default.addObserver(
-            forName: .AVAudioEngineConfigurationChange,
-            object: engine,
-            queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor in
-                self?.handleEngineConfigChange()
-            }
-        }
         // Media services lost/reset: the audio daemon crashed. The engine is
         // invalid — stop cleanly and tell the user what happened.
         mediaLostObserver = NotificationCenter.default.addObserver(
@@ -194,6 +182,20 @@ public final class AudioRecorder: ObservableObject {
             }
         }
         #endif
+
+        // Engine config change fires on both iOS and macOS when the hardware
+        // sample rate is renegotiated independently of a route change. The
+        // engine stops automatically but the tap stays "installed" on a dead
+        // engine — restart it in the new format to keep writing.
+        engineConfigObserver = NotificationCenter.default.addObserver(
+            forName: .AVAudioEngineConfigurationChange,
+            object: engine,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.handleEngineConfigChange()
+            }
+        }
     }
 
     /// Pauses capture without finalizing the file: the engine stops rendering
@@ -384,19 +386,6 @@ public final class AudioRecorder: ObservableObject {
         }
     }
 
-    /// Hardware sample rate changed without a route change — the engine
-    /// stopped automatically. Restart the tap in the new format so recording
-    /// continues without the user noticing.
-    private func handleEngineConfigChange() {
-        guard isRecording else { return }
-        do {
-            try restartTapForNewRoute()
-        } catch {
-            stop()
-            interruptionMessage = "Recording stopped: the audio hardware configuration changed and could not be resumed."
-        }
-    }
-
     /// The OS audio daemon crashed (mediaServicesWereLost) or recovered
     /// (mediaServicesWereReset). In either case the engine is invalid —
     /// stop cleanly so the partial file is flushed and the user isn't left
@@ -423,6 +412,11 @@ public final class AudioRecorder: ObservableObject {
         }
     }
 
+    #endif
+
+    /// Restarts the tap in the current hardware format, converting into the
+    /// already-open file. Called after both route changes and engine config
+    /// changes on iOS and macOS.
     private func restartTapForNewRoute() throws {
         guard let file else { return }
         let input = engine.inputNode
@@ -442,7 +436,19 @@ public final class AudioRecorder: ObservableObject {
             try engine.start()
         }
     }
-    #endif
+
+    /// Hardware sample rate changed without a route change — the engine
+    /// stopped automatically. Restart the tap in the new format so recording
+    /// continues without the user noticing. Runs on both iOS and macOS.
+    private func handleEngineConfigChange() {
+        guard isRecording else { return }
+        do {
+            try restartTapForNewRoute()
+        } catch {
+            stop()
+            interruptionMessage = "Recording stopped: the audio hardware configuration changed and could not be resumed."
+        }
+    }
 
     /// Name of the input AVAudioEngine will capture from (the system default
     /// input). Purely informational — reading it never touches the network.
