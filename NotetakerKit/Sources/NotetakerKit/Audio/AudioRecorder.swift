@@ -142,10 +142,9 @@ public final class AudioRecorder: ObservableObject {
         }
 
         #if os(iOS)
-        let session = AVAudioSession.sharedInstance()
         routeChangeObserver = NotificationCenter.default.addObserver(
             forName: AVAudioSession.routeChangeNotification,
-            object: session,
+            object: AVAudioSession.sharedInstance(),
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor in
@@ -154,7 +153,7 @@ public final class AudioRecorder: ObservableObject {
         }
         interruptionObserver = NotificationCenter.default.addObserver(
             forName: AVAudioSession.interruptionNotification,
-            object: session,
+            object: AVAudioSession.sharedInstance(),
             queue: .main
         ) { [weak self] notification in
             Task { @MainActor in
@@ -165,7 +164,7 @@ public final class AudioRecorder: ObservableObject {
         // invalid — stop cleanly and tell the user what happened.
         mediaLostObserver = NotificationCenter.default.addObserver(
             forName: AVAudioSession.mediaServicesWereLostNotification,
-            object: session,
+            object: AVAudioSession.sharedInstance(),
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor in
@@ -174,7 +173,7 @@ public final class AudioRecorder: ObservableObject {
         }
         mediaResetObserver = NotificationCenter.default.addObserver(
             forName: AVAudioSession.mediaServicesWereResetNotification,
-            object: session,
+            object: AVAudioSession.sharedInstance(),
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor in
