@@ -31,3 +31,12 @@ app/*.xcodeproj/project.xcworkspace/xcshareddata/
 PrivateNotetaker.xcodeproj/
 **/.swiftpm/
 images/
+
+build/
+*.xcappdata/
+*.caf
+*.m4a
+*.enc
+*.MP4
+*.mp4
+PNT-backup*/
